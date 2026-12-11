@@ -1,9 +1,9 @@
 {
   "id": "scrivener-inspector",
   "name": "Scrivener Inspector",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minAppVersion": "1.5.0",
-  "description": "Inspector in the right sidebar with a synopsis (top) and notes (bottom) for the open note or the folder you click.",
+  "description": "Scrivener-style tools for writers: an Inspector with synopsis and notes, a corkboard, label and status, word targets, snapshots, inline annotations and a binder target. Each part can be switched on or off.",
   "author": "wjvrgit",
   "authorUrl": "https://github.com/wjvrgit",
   "isDesktopOnly": false

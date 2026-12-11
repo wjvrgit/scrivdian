@@ -1,27 +1,78 @@
 # Scrivdian — Scrivener Inspector for Obsidian
 
-A Scrivener-style **Inspector** for [Obsidian](https://obsidian.md). Every note and every folder gets a
-**synopsis** and a set of **notes**, shown in a split panel in the right sidebar: synopsis on top, notes below.
+Scrivener-style writing tools for [Obsidian](https://obsidian.md), in one plugin. Every part has its own
+switch, so you only turn on what you use:
 
-Open a note, or click a folder in the file explorer, and the Inspector follows along.
+| Part | What you get | Default |
+| --- | --- | --- |
+| **Inspector** | Synopsis (top) and notes (bottom) for the open note or the folder you click | On |
+| **Corkboard** | The notes and subfolders of a folder as index cards you can drag into order | On |
+| **Label & status** | A status and a coloured label per note or folder, on the cards and in the Inspector | On |
+| **Word target** | Word count with an optional target and progress bar, per note or per folder | Off |
+| **Snapshots** | Save the text of a note before a rewrite and roll back later | Off |
+| **Inline annotations** | Mark notes-to-self in the text that are left out when you compile | Off |
+| **Binder target** | Lock one pane and open everything you click in the other (experimental) | Off |
 
-<img src="docs/inspector.png" alt="The Inspector panel with a synopsis on top and notes below" width="320">
+It is built to sit next to [Longform](https://github.com/kevboh/longform): Longform is the binder and the
+compiler, this plugin adds the Inspector, the corkboard and the rest.
+
+<p>
+  <img src="docs/corkboard.png" alt="The corkboard with six index cards" width="560">
+  <img src="docs/inspector.png" alt="The Inspector with status, label, synopsis, notes and word target" width="240">
+</p>
 
 ## Features
 
-- **Synopsis and notes side by side with your text.** One panel in the right sidebar, split vertically:
-  synopsis at the top, notes at the bottom.
-- **Works for folders too.** Click a folder in the file explorer to describe a chapter, part or whole
-  project, not just single scenes.
-- **Follows what you are working on.** The panel switches to the note you open; click back into the editor
-  after selecting a folder and it returns to that note.
-- **Resizable split.** Drag the line between the two panes; double-click it to reset. The split is remembered.
-- **Your choice of storage.** Keep the synopsis in the note's frontmatter, where Bases, Dataview and the
-  Properties view can use it, or keep everything out of your manuscript in the plugin's own data.
-- **Survives reorganising.** Renaming or moving notes and folders inside Obsidian takes their synopsis and
-  notes along.
-- **Plays well with Longform.** Use Longform for projects, scenes and compiling, and the Inspector for what
-  each scene is about.
+### Inspector
+
+- One panel in the right sidebar, split vertically: synopsis at the top, notes at the bottom.
+- Follows the note you open. Click a folder in the file explorer to describe a chapter, part or whole project.
+- Drag the line between the two panes to resize them; double-click it to reset. The split is remembered.
+
+### Corkboard
+
+- Open any folder as a board of index cards: one card per note and per subfolder, with title and synopsis.
+- Edit the synopsis on the card; it stays in sync with the Inspector.
+- Drag a card by its title bar to change the order.
+- **Longform order.** If the folder is the scene folder of a Longform project, the cards follow Longform's
+  scene order, and dragging writes the new order back to the project's index file. Each scene keeps its own
+  indentation level. Notes that are not scenes, and subfolders, come after the scenes.
+- In other folders the plugin keeps its own card order.
+- Double-click a card's title bar to open the note, or to step into a subfolder. Right-click for status and label.
+
+### Label & status
+
+- Give a note or folder a status (To do, First draft, Revised…) and a coloured label (a point-of-view
+  character, a storyline, anything).
+- Shown on the cards and editable in the Inspector or from a card's right-click menu.
+- The lists of statuses and labels are yours to edit in the settings.
+
+### Word target
+
+- Live word count at the bottom of the Inspector, for a note or for everything inside a folder.
+- Set a target to get a progress bar. Frontmatter and annotations are not counted.
+
+### Snapshots
+
+- Take a snapshot of a note before you rewrite it, with an optional name.
+- View a snapshot side by side with the current text, or restore it. Restoring puts back the text only,
+  keeps the note's current properties, and first saves the current text as a new snapshot.
+- Snapshots are ordinary notes in a folder of your choice (default `Snapshots/`), so they sync and back up
+  like the rest of your vault, and they move along when you rename or move the note inside Obsidian.
+
+### Inline annotations
+
+- A command wraps the selection in `%%…%%`, Obsidian's own comment syntax, and removes it again.
+- Annotations get a clear colour in the editor, are hidden in reading view, and are left out of your
+  manuscript by Longform's **Remove Comments** compile step.
+- Real footnotes stay what they are: use Obsidian's own **Insert footnote** command; those are exported.
+
+### Binder target (experimental)
+
+- Lock the pane you are writing in and have everything you click in the file explorer, in Longform's scene
+  list, in the quick switcher or in a link open in the other pane.
+- The target pane is marked with a coloured top edge. Clear the target from the status bar or with a command.
+- The target is not remembered across restarts.
 
 ## Installation
 
@@ -45,36 +96,48 @@ Open a note, or click a folder in the file explorer, and the Inspector follows a
 
 ## Usage
 
-The Inspector opens in the right sidebar the first time you enable the plugin. After that, use the book
-icon in the ribbon or the command palette.
+Turn parts on and off under **Settings → Scrivener Inspector → Onderdelen**. The interface is currently in
+Dutch.
 
 | Action | How |
 | --- | --- |
 | Show the Inspector for a note | Open the note |
 | Show the Inspector for a folder | Click the folder in the file explorer |
-| Show the Inspector for any file or folder | Right-click → **Toon in Inspector** |
-| Resize the two panes | Drag the line between them (double-click to reset) |
+| Open a folder as a corkboard | Right-click the folder → **Open als corkboard**, or the grid icon in the ribbon |
+| Reorder cards | Drag a card by its title bar |
+| Set status or label | The dropdowns in the Inspector, or right-click a card |
+| Take a snapshot | **Snapshot maken** in the Inspector, or right-click a note → **Snapshots…** |
+| Resize synopsis and notes | Drag the line between them (double-click to reset) |
 
 ### Commands
 
-The interface is currently in Dutch. None of the commands has a default hotkey; assign your own under
-**Settings → Hotkeys**.
+None of the commands has a default hotkey; assign your own under **Settings → Hotkeys**. A command only
+shows up when its part is switched on.
 
 | Command | What it does |
 | --- | --- |
 | **Inspector openen** | Opens and reveals the Inspector |
-| **Naar synopsis springen** | Moves the cursor to the synopsis |
-| **Naar notes springen** | Moves the cursor to the notes |
+| **Naar synopsis springen** / **Naar notes springen** | Moves the cursor to the synopsis or the notes |
+| **Corkboard openen voor de huidige map** | Opens the corkboard for the folder of the current note |
+| **Snapshot maken van de huidige notitie** | Takes a snapshot right away |
+| **Snapshots van de huidige notitie tonen** | Lists the snapshots to view, restore or delete |
+| **Inline-annotatie aan/uit** | Wraps the selection in `%%…%%`, or removes the markers |
+| **Binder-doel: vergrendel dit paneel en open bestanden in het andere** | Pins the current tab and targets the other pane |
+| **Binder-doel: open bestanden voortaan in dit paneel** | Makes the current pane the target |
+| **Binder-doel wissen** | Back to Obsidian's normal behaviour |
 
-## Where your text is stored
+## Where your data is stored
 
 | | Markdown note | Folder or other file |
 | --- | --- | --- |
 | **Synopsis** | Frontmatter property `synopsis` | Plugin data |
 | **Notes** | Plugin data | Plugin data |
+| **Status, label, word target** | Frontmatter properties `status`, `label`, `word-target` | Plugin data |
+| **Card order** | Longform's index file (in a Longform project), otherwise plugin data | |
+| **Snapshots** | Notes in the snapshot folder | – |
 
-Both can be changed per field under **Settings → Scrivener Inspector**: frontmatter or plugin data, and
-the name of the frontmatter property. Folders have no frontmatter, so their text always lives in plugin data.
+Synopsis and notes can each be switched between frontmatter and plugin data, and every property name can
+be changed in the settings. Folders have no frontmatter, so their data always lives in plugin data.
 
 Plugin data is the file `.obsidian/plugins/scrivener-inspector/data.json` in your vault. It is plain JSON,
 keyed by path.
@@ -85,19 +148,14 @@ Good to know:
 - Plugin data is linked to the path of a note or folder. Rename and move inside Obsidian, not in your
   file manager, or the link is lost.
 - Deleting a note or folder also deletes its synopsis and notes from plugin data.
-- When compiling with Longform, add a step that strips frontmatter, otherwise the synopsis ends up in
-  your manuscript.
+- When compiling with Longform, add the **Strip Frontmatter** step (and **Remove Comments** if you use
+  annotations), otherwise synopsis and annotations end up in your manuscript.
+- Add the snapshot folder to **Settings → Files and links → Excluded files** to keep snapshots out of
+  search results and the quick switcher.
+- The plugin does not take snapshots of a Longform index file, because Longform would see the copy as a
+  second project.
 - Synopsis and notes are plain text fields; Markdown is not rendered in the panel.
-
-## Settings
-
-| Setting | Default | Description |
-| --- | --- | --- |
-| Synopsis opslaan in | Frontmatter | Where the synopsis of a Markdown note is stored |
-| Eigenschap voor synopsis | `synopsis` | Frontmatter property used for the synopsis |
-| Notes opslaan in | Plugin data | Where the notes of a Markdown note are stored |
-| Eigenschap voor notes | `notes` | Frontmatter property used for the notes (when stored in frontmatter) |
-| Map volgen bij klik | On | Show a folder in the Inspector when you click it in the file explorer |
+- Dragging cards uses desktop drag and drop; on mobile the board is view-and-edit only.
 
 ## Compatibility
 

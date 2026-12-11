@@ -1,91 +1,68 @@
 import {
-  App,
+  Editor,
   FileView,
-  ItemView,
+  MarkdownView,
   Notice,
   Plugin,
-  PluginSettingTab,
-  Setting,
   TAbstractFile,
   TFile,
   TFolder,
+  Vault,
   WorkspaceLeaf,
   debounce,
-  setIcon,
 } from "obsidian";
+import { CorkboardView } from "./corkboard";
+import { InspectorView } from "./inspector";
+import { FlatScene } from "./longform";
+import { InspectorSettingTab } from "./settings";
+import { SnapshotModal, Snapshots } from "./snapshots";
+import {
+  ALL_FIELDS,
+  DEFAULT_SETTINGS,
+  Features,
+  Field,
+  ItemData,
+  LabelDef,
+  PluginData,
+  Settings,
+  TextField,
+  VIEW_CORKBOARD,
+  VIEW_INSPECTOR,
+} from "./types";
+import { basename, countWords, dirname } from "./util";
 
-const VIEW_TYPE = "scrivener-inspector";
-
-type Field = "synopsis" | "notes";
-type Storage = "frontmatter" | "plugin";
-const FIELDS: Field[] = ["synopsis", "notes"];
-
-interface ItemData {
-  synopsis?: string;
-  notes?: string;
-}
-
-interface InspectorSettings {
-  synopsisStorage: Storage;
-  notesStorage: Storage;
-  synopsisKey: string;
-  notesKey: string;
-  followFolderClicks: boolean;
-  splitRatio: number;
-}
-
-interface PluginData {
-  settings: InspectorSettings;
-  items: Record<string, ItemData>;
-}
-
-const DEFAULT_SETTINGS: InspectorSettings = {
-  synopsisStorage: "frontmatter",
-  notesStorage: "plugin",
-  synopsisKey: "synopsis",
-  notesKey: "notes",
-  followFolderClicks: true,
-  splitRatio: 0.4,
-};
+type Pending = Partial<Record<Field, string>>;
 
 export default class ScrivenerInspectorPlugin extends Plugin {
-  settings: InspectorSettings = { ...DEFAULT_SETTINGS };
+  settings: Settings = structuredCloneSettings(DEFAULT_SETTINGS);
   items: Record<string, ItemData> = {};
+  order: Record<string, string[]> = {};
   target: TAbstractFile | null = null;
+  snapshots!: Snapshots;
+  /** Scènevolgorde die al is weggeschreven maar nog niet in de metadata-cache staat. */
+  longformOverrides = new Map<TFile, FlatScene[]>();
 
-  /** Frontmatter-wijzigingen die nog weggeschreven moeten worden. */
-  private pending = new Map<TFile, Partial<Record<Field, string>>>();
-  /** Laatst getypte waarden; winnen van de (trage) metadata-cache tot die is bijgewerkt. */
-  private overrides = new Map<TFile, Partial<Record<Field, string>>>();
+  private pending = new Map<TFile, Pending>();
+  /** Laatst ingevoerde waarden; winnen van de (trage) metadata-cache tot die is bijgewerkt. */
+  private overrides = new Map<TFile, Pending>();
   private inFlight = new Map<TFile, number>();
   private flushTimer: number | null = null;
+  private ribbons: Record<string, HTMLElement> = {};
+  private binderTarget: WorkspaceLeaf | null = null;
+  private statusBarEl: HTMLElement | null = null;
 
   private saveDataSoon = debounce(() => void this.persist(), 500, true);
+  private recountSoon = debounce(() => this.eachInspector((v) => v.updateWordCount()), 400, true);
 
   async onload() {
     const firstRun = await this.loadPluginData();
+    this.snapshots = new Snapshots(this.app, this);
 
-    this.registerView(VIEW_TYPE, (leaf) => new InspectorView(leaf, this));
-
-    this.addRibbonIcon("book-open", "Inspector (synopsis & notes)", () => void this.activateView());
-
-    this.addCommand({
-      id: "open",
-      name: "Inspector openen",
-      callback: () => void this.activateView(),
-    });
-    this.addCommand({
-      id: "focus-synopsis",
-      name: "Naar synopsis springen",
-      callback: () => void this.activateView("synopsis"),
-    });
-    this.addCommand({
-      id: "focus-notes",
-      name: "Naar notes springen",
-      callback: () => void this.activateView("notes"),
-    });
-
+    this.registerView(VIEW_INSPECTOR, (leaf) => new InspectorView(leaf, this));
+    this.registerView(VIEW_CORKBOARD, (leaf) => new CorkboardView(leaf, this));
     this.addSettingTab(new InspectorSettingTab(this.app, this));
+    this.addCommands();
+    this.patchGetLeaf();
 
     // Open notitie volgen.
     this.registerEvent(
@@ -99,6 +76,12 @@ export default class ScrivenerInspectorPlugin extends Plugin {
         if (view instanceof FileView && view.file) this.setTarget(view.file);
       }),
     );
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.markBinderTarget()));
+    this.registerEvent(
+      this.app.workspace.on("editor-change", (_editor, info) => {
+        if (this.settings.features.targets && info.file && info.file === this.target) this.recountSoon();
+      }),
+    );
 
     // Klik op een map in de bestandsverkenner.
     this.watchFolderClicks(document);
@@ -108,66 +91,222 @@ export default class ScrivenerInspectorPlugin extends Plugin {
 
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        menu.addItem((item) =>
-          item
-            .setTitle("Toon in Inspector")
-            .setIcon("book-open")
-            .onClick(async () => {
-              this.setTarget(file);
-              await this.activateView();
-            }),
-        );
+        const f = this.settings.features;
+        if (f.inspector) {
+          menu.addItem((item) =>
+            item
+              .setTitle("Toon in Inspector")
+              .setIcon("book-open")
+              .onClick(async () => {
+                this.setTarget(file);
+                await this.activateInspector();
+              }),
+          );
+        }
+        if (f.corkboard && file instanceof TFolder) {
+          menu.addItem((item) =>
+            item
+              .setTitle("Open als corkboard")
+              .setIcon("layout-grid")
+              .onClick(() => void this.openCorkboard(file)),
+          );
+        }
+        if (f.snapshots && file instanceof TFile && file.extension === "md") {
+          menu.addItem((item) =>
+            item
+              .setTitle("Snapshots…")
+              .setIcon("camera")
+              .onClick(() => new SnapshotModal(this.app, this, file).open()),
+          );
+        }
       }),
     );
 
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.onRename(file, oldPath)));
     this.registerEvent(this.app.vault.on("delete", (file) => this.onDelete(file)));
+    this.registerEvent(this.app.vault.on("create", (file) => this.eachCorkboard((v) => v.onVaultChange(file.path))));
+    this.registerEvent(
+      this.app.vault.on("modify", (file) => {
+        const t = this.target;
+        if (!this.settings.features.targets || !t) return;
+        if (t === file || (t instanceof TFolder && (t.isRoot() || file.path.startsWith(t.path + "/")))) {
+          this.recountSoon();
+        }
+      }),
+    );
     this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
         if (!this.pending.has(file) && !this.inFlight.get(file)) this.overrides.delete(file);
-        if (file === this.target) this.refreshViews(false);
+        this.longformOverrides.delete(file);
+        this.notifyChanged(file);
+        this.eachCorkboard((v) => v.onMetadataChange(file));
       }),
     );
+
+    this.register(() => document.body.classList.remove("scrivdian-annotations"));
 
     this.app.workspace.onLayoutReady(() => {
       const active = this.app.workspace.getActiveFile();
       if (active) this.setTarget(active);
-      if (firstRun) void this.activateView();
+      this.applyFeatures();
+      if (firstRun && this.settings.features.inspector) void this.activateInspector();
     });
   }
 
   onunload() {
     void this.flushFrontmatter();
     void this.persist();
+    this.setBinderTarget(null);
+  }
+
+  // ------------------------------------------------------------ commands
+
+  private addCommands() {
+    const when = (feature: keyof Features, run: () => void) => (checking: boolean) => {
+      if (!this.settings.features[feature]) return false;
+      if (!checking) run();
+      return true;
+    };
+
+    this.addCommand({
+      id: "open",
+      name: "Inspector openen",
+      checkCallback: when("inspector", () => void this.activateInspector()),
+    });
+    this.addCommand({
+      id: "focus-synopsis",
+      name: "Naar synopsis springen",
+      checkCallback: when("inspector", () => void this.activateInspector("synopsis")),
+    });
+    this.addCommand({
+      id: "focus-notes",
+      name: "Naar notes springen",
+      checkCallback: when("inspector", () => void this.activateInspector("notes")),
+    });
+    this.addCommand({
+      id: "open-corkboard",
+      name: "Corkboard openen voor de huidige map",
+      checkCallback: when("corkboard", () => void this.openCorkboard(this.currentFolder())),
+    });
+    this.addCommand({
+      id: "snapshot",
+      name: "Snapshot maken van de huidige notitie",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!this.settings.features.snapshots || !file || file.extension !== "md") return false;
+        if (!checking) void this.snapshots.create(file);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "show-snapshots",
+      name: "Snapshots van de huidige notitie tonen",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!this.settings.features.snapshots || !file || file.extension !== "md") return false;
+        if (!checking) new SnapshotModal(this.app, this, file).open();
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "toggle-annotation",
+      name: "Inline-annotatie aan/uit",
+      editorCheckCallback: (checking, editor) => {
+        if (!this.settings.features.annotations) return false;
+        if (!checking) toggleAnnotation(editor);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "binder-target-here",
+      name: "Binder-doel: open bestanden voortaan in dit paneel",
+      checkCallback: when("binderTarget", () => {
+        const leaf = this.app.workspace.getMostRecentLeaf();
+        if (leaf) this.setBinderTarget(leaf);
+      }),
+    });
+    this.addCommand({
+      id: "binder-lock",
+      name: "Binder-doel: vergrendel dit paneel en open bestanden in het andere",
+      checkCallback: when("binderTarget", () => this.lockAndTargetOther()),
+    });
+    this.addCommand({
+      id: "binder-clear",
+      name: "Binder-doel wissen",
+      checkCallback: (checking) => {
+        if (!this.settings.features.binderTarget || !this.binderTarget) return false;
+        if (!checking) this.setBinderTarget(null);
+        return true;
+      },
+    });
   }
 
   // ---------------------------------------------------------------- data
 
   private async loadPluginData(): Promise<boolean> {
     const raw = (await this.loadData()) as Partial<PluginData> | null;
-    this.settings = { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) };
+    const saved: Partial<Settings> = raw?.settings ?? {};
+    this.settings = {
+      ...structuredCloneSettings(DEFAULT_SETTINGS),
+      ...saved,
+      features: { ...DEFAULT_SETTINGS.features, ...(saved.features ?? {}) },
+    };
     this.items = raw?.items ?? {};
+    this.order = raw?.order ?? {};
     return raw == null;
   }
 
   private async persist() {
-    const data: PluginData = { settings: this.settings, items: this.items };
+    const data: PluginData = { settings: this.settings, items: this.items, order: this.order };
     await this.saveData(data);
   }
 
   async saveSettings() {
     await this.persist();
-    this.refreshViews(true);
+    this.applyFeatures();
   }
 
-  private usesFrontmatter(target: TAbstractFile, field: Field): target is TFile {
-    const storage = field === "synopsis" ? this.settings.synopsisStorage : this.settings.notesStorage;
-    return storage === "frontmatter" && target instanceof TFile && target.extension === "md";
+  /** Zet lintknoppen, panelen en stijlen in lijn met de schuifjes. */
+  applyFeatures() {
+    const f = this.settings.features;
+    this.toggleRibbon("inspector", f.inspector, "book-open", "Inspector (synopsis & notes)", () =>
+      void this.activateInspector(),
+    );
+    this.toggleRibbon("corkboard", f.corkboard, "layout-grid", "Corkboard van de huidige map", () =>
+      void this.openCorkboard(this.currentFolder()),
+    );
+    if (!f.inspector) this.app.workspace.detachLeavesOfType(VIEW_INSPECTOR);
+    if (!f.corkboard) this.app.workspace.detachLeavesOfType(VIEW_CORKBOARD);
+    document.body.classList.toggle("scrivdian-annotations", f.annotations);
+    if (!f.binderTarget) this.setBinderTarget(null);
+    this.refreshAll();
   }
 
-  private keyFor(field: Field): string {
-    const key = (field === "synopsis" ? this.settings.synopsisKey : this.settings.notesKey).trim();
-    return key || field;
+  private toggleRibbon(key: string, on: boolean, icon: string, title: string, run: () => void) {
+    if (on && !this.ribbons[key]) this.ribbons[key] = this.addRibbonIcon(icon, title, run);
+    if (!on && this.ribbons[key]) {
+      this.ribbons[key].remove();
+      delete this.ribbons[key];
+    }
+  }
+
+  usesFrontmatter(target: TAbstractFile, field: Field): target is TFile {
+    if (!(target instanceof TFile) || target.extension !== "md") return false;
+    if (field === "synopsis") return this.settings.synopsisStorage === "frontmatter";
+    if (field === "notes") return this.settings.notesStorage === "frontmatter";
+    return true;
+  }
+
+  keyFor(field: Field): string {
+    const s = this.settings;
+    const keys: Record<Field, string> = {
+      synopsis: s.synopsisKey,
+      notes: s.notesKey,
+      status: s.statusKey,
+      label: s.labelKey,
+      target: s.targetKey,
+    };
+    return (keys[field] ?? "").trim() || DEFAULT_SETTINGS[`${field}Key` as const];
   }
 
   storageLabel(target: TAbstractFile, field: Field): string {
@@ -191,15 +330,17 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       this.pending.set(target, { ...this.pending.get(target), [field]: value });
       this.overrides.set(target, { ...this.overrides.get(target), [field]: value });
       if (this.flushTimer !== null) window.clearTimeout(this.flushTimer);
-      this.flushTimer = window.setTimeout(() => void this.flushFrontmatter(), 700);
-      return;
+      const delay = field === "synopsis" || field === "notes" ? 700 : 50;
+      this.flushTimer = window.setTimeout(() => void this.flushFrontmatter(), delay);
+    } else {
+      const item = { ...this.items[target.path] };
+      if (value.trim() === "") delete item[field];
+      else item[field] = value;
+      if (Object.keys(item).length === 0) delete this.items[target.path];
+      else this.items[target.path] = item;
+      this.saveDataSoon();
     }
-    const item = { ...this.items[target.path] };
-    if (value.trim() === "") delete item[field];
-    else item[field] = value;
-    if (Object.keys(item).length === 0) delete this.items[target.path];
-    else this.items[target.path] = item;
-    this.saveDataSoon();
+    this.notifyChanged(target);
   }
 
   private async flushFrontmatter() {
@@ -214,11 +355,16 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       this.inFlight.set(file, (this.inFlight.get(file) ?? 0) + 1);
       try {
         await this.app.fileManager.processFrontMatter(file, (fm) => {
-          for (const field of FIELDS) {
+          for (const field of ALL_FIELDS) {
             const value = fields[field];
             if (value === undefined) continue;
-            if (value.trim() === "") delete fm[this.keyFor(field)];
-            else fm[this.keyFor(field)] = value;
+            const key = this.keyFor(field);
+            if (field === "target") {
+              const n = parseInt(value, 10);
+              if (Number.isFinite(n) && n > 0) fm[key] = n;
+              else delete fm[key];
+            } else if (value.trim() === "") delete fm[key];
+            else fm[key] = value;
           }
         });
       } catch (err) {
@@ -235,6 +381,34 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     }
   }
 
+  labelColor(name: string): string | null {
+    return this.settings.labels.find((l: LabelDef) => l.name === name)?.color ?? null;
+  }
+
+  async wordCount(target: TAbstractFile): Promise<number | null> {
+    if (target instanceof TFile) {
+      if (target.extension !== "md") return null;
+      const open = this.app.workspace
+        .getLeavesOfType("markdown")
+        .map((l) => l.view)
+        .find((v): v is MarkdownView => v instanceof MarkdownView && v.file === target);
+      return countWords(open ? open.editor.getValue() : await this.app.vault.cachedRead(target));
+    }
+    if (!(target instanceof TFolder)) return null;
+    const files: TFile[] = [];
+    Vault.recurseChildren(target, (f) => {
+      if (f instanceof TFile && f.extension === "md" && !this.snapshots.isSnapshotPath(f.path)) files.push(f);
+    });
+    let total = 0;
+    for (const f of files) total += countWords(await this.app.vault.cachedRead(f));
+    return total;
+  }
+
+  setOrder(folder: TFolder, names: string[]) {
+    this.order[folder.path] = names;
+    this.saveDataSoon();
+  }
+
   // ------------------------------------------------------------- events
 
   private watchFolderClicks(doc: Document) {
@@ -242,321 +416,232 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       doc,
       "click",
       (evt: MouseEvent) => {
-        if (!this.settings.followFolderClicks) return;
         const el = evt.target instanceof Element ? evt.target.closest(".nav-folder-title") : null;
         const path = el?.getAttribute("data-path");
         if (path == null) return;
         const folder = path === "/" || path === "" ? this.app.vault.getRoot() : this.app.vault.getAbstractFileByPath(path);
-        if (folder instanceof TFolder) this.setTarget(folder);
+        if (!(folder instanceof TFolder)) return;
+        if (this.settings.followFolderClicks) this.setTarget(folder);
+        if (this.settings.features.corkboard && this.settings.corkboardOnFolderClick) {
+          void this.openCorkboard(folder);
+        }
       },
       true,
     );
   }
 
   private onRename(file: TAbstractFile, oldPath: string) {
-    let changed = false;
-    if (this.items[oldPath]) {
-      this.items[file.path] = this.items[oldPath];
-      delete this.items[oldPath];
-      changed = true;
-    }
-    if (file instanceof TFolder) {
-      const prefix = oldPath + "/";
-      for (const key of Object.keys(this.items)) {
-        if (!key.startsWith(prefix)) continue;
-        this.items[file.path + "/" + key.slice(prefix.length)] = this.items[key];
-        delete this.items[key];
-        changed = true;
+    const rekey = <T>(map: Record<string, T>) => {
+      if (map[oldPath] !== undefined) {
+        map[file.path] = map[oldPath];
+        delete map[oldPath];
+      }
+      if (file instanceof TFolder) {
+        const prefix = oldPath + "/";
+        for (const key of Object.keys(map)) {
+          if (!key.startsWith(prefix)) continue;
+          map[file.path + "/" + key.slice(prefix.length)] = map[key];
+          delete map[key];
+        }
+      }
+    };
+    rekey(this.items);
+    rekey(this.order);
+
+    // Eigen kaartvolgorde van de bovenliggende map bijwerken.
+    const oldParent = dirname(oldPath);
+    const list = this.order[oldParent];
+    if (list) {
+      const i = list.indexOf(basename(oldPath));
+      if (i >= 0) {
+        if (dirname(file.path) === oldParent) list[i] = file.name;
+        else list.splice(i, 1);
       }
     }
-    if (changed) this.saveDataSoon();
-    this.refreshViews(false);
+    this.saveDataSoon();
+
+    if (file instanceof TFile && this.settings.features.snapshots) void this.snapshots.onRename(file, oldPath);
+    this.eachInspector((v) => v.render());
+    this.eachCorkboard((v) => v.onRename(file, oldPath));
   }
 
   private onDelete(file: TAbstractFile) {
-    let changed = false;
     const prefix = file.path + "/";
-    for (const key of Object.keys(this.items)) {
-      if (key === file.path || (file instanceof TFolder && key.startsWith(prefix))) {
-        delete this.items[key];
-        changed = true;
+    for (const map of [this.items, this.order] as Record<string, unknown>[]) {
+      for (const key of Object.keys(map)) {
+        if (key === file.path || (file instanceof TFolder && key.startsWith(prefix))) delete map[key];
       }
     }
-    if (changed) this.saveDataSoon();
+    this.saveDataSoon();
     if (file instanceof TFile) {
       this.pending.delete(file);
       this.overrides.delete(file);
     }
     const t = this.target;
-    if (t && (t === file || t.path.startsWith(prefix))) {
-      this.target = null;
-      this.refreshViews(true);
-    }
+    if (t && (t === file || t.path.startsWith(prefix))) this.target = null;
+    this.eachInspector((v) => v.render());
+    this.eachCorkboard((v) => v.onVaultChange(file.path));
   }
 
-  // --------------------------------------------------------------- view
+  // --------------------------------------------------------------- views
 
   setTarget(target: TAbstractFile | null) {
     if (target === this.target) return;
     this.target = target;
-    this.refreshViews(true);
+    this.eachInspector((v) => v.render());
+    this.eachCorkboard((v) => v.markSelection());
   }
 
-  private views(): InspectorView[] {
-    return this.app.workspace
-      .getLeavesOfType(VIEW_TYPE)
-      .map((leaf) => leaf.view)
-      .filter((view): view is InspectorView => view instanceof InspectorView);
+  currentFolder(): TFolder {
+    const t = this.target ?? this.app.workspace.getActiveFile();
+    if (t instanceof TFolder) return t;
+    return t?.parent ?? this.app.vault.getRoot();
   }
 
-  refreshViews(force: boolean) {
-    for (const view of this.views()) view.render(force);
+  private eachInspector(fn: (view: InspectorView) => void) {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_INSPECTOR)) {
+      if (leaf.view instanceof InspectorView) fn(leaf.view);
+    }
   }
 
-  async activateView(focus?: Field) {
+  private eachCorkboard(fn: (view: CorkboardView) => void) {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_CORKBOARD)) {
+      if (leaf.view instanceof CorkboardView) fn(leaf.view);
+    }
+  }
+
+  /** De gegevens van één notitie of map zijn gewijzigd. */
+  notifyChanged(item: TAbstractFile) {
+    if (item === this.target) this.eachInspector((v) => v.render());
+    this.eachCorkboard((v) => v.updateCard(item));
+  }
+
+  refreshAll() {
+    this.eachInspector((v) => v.render());
+    this.eachCorkboard((v) => v.renderSoon());
+  }
+
+  async activateInspector(focus?: TextField) {
     const { workspace } = this.app;
-    let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE)[0] ?? null;
+    let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_INSPECTOR)[0] ?? null;
     if (!leaf) {
       leaf = workspace.getRightLeaf(false);
       if (!leaf) return;
-      await leaf.setViewState({ type: VIEW_TYPE, active: false });
+      await leaf.setViewState({ type: VIEW_INSPECTOR, active: false });
     }
     await workspace.revealLeaf(leaf);
     if (focus && leaf.view instanceof InspectorView) leaf.view.focusField(focus);
   }
-}
 
-class InspectorView extends ItemView {
-  private plugin: ScrivenerInspectorPlugin;
-  private shown: TAbstractFile | null = null;
-  private headerIcon!: HTMLElement;
-  private headerTitle!: HTMLElement;
-  private headerPath!: HTMLElement;
-  private emptyEl!: HTMLElement;
-  private panesEl!: HTMLElement;
-  private topPane!: HTMLElement;
-  private areas = {} as Record<Field, HTMLTextAreaElement>;
-  private hints = {} as Record<Field, HTMLElement>;
-
-  constructor(leaf: WorkspaceLeaf, plugin: ScrivenerInspectorPlugin) {
-    super(leaf);
-    this.plugin = plugin;
+  async openCorkboard(folder: TFolder) {
+    const { workspace } = this.app;
+    const leaf = workspace.getLeavesOfType(VIEW_CORKBOARD)[0] ?? workspace.getLeaf("tab");
+    await leaf.setViewState({ type: VIEW_CORKBOARD, active: true, state: { folder: folder.path } });
+    await workspace.revealLeaf(leaf);
+    this.setTarget(folder);
   }
 
-  getViewType() {
-    return VIEW_TYPE;
-  }
+  // ------------------------------------------------------- binder-doel
 
-  getDisplayText() {
-    return "Inspector";
-  }
-
-  getIcon() {
-    return "book-open";
-  }
-
-  async onOpen() {
-    const root = this.contentEl;
-    root.empty();
-    root.addClass("scrinsp");
-
-    const header = root.createDiv({ cls: "scrinsp-header" });
-    this.headerIcon = header.createSpan({ cls: "scrinsp-header-icon" });
-    const titles = header.createDiv({ cls: "scrinsp-header-text" });
-    this.headerTitle = titles.createDiv({ cls: "scrinsp-title" });
-    this.headerPath = titles.createDiv({ cls: "scrinsp-path" });
-
-    this.emptyEl = root.createDiv({
-      cls: "scrinsp-empty",
-      text: "Open een notitie of klik op een map om de synopsis en notes te zien.",
+  private liveBinderTarget(): WorkspaceLeaf | null {
+    const target = this.binderTarget;
+    if (!target || !this.settings.features.binderTarget) return null;
+    let alive = false;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      if (leaf === target) alive = true;
     });
-
-    this.panesEl = root.createDiv({ cls: "scrinsp-panes" });
-    this.topPane = this.buildPane("synopsis", "Synopsis", "Waar gaat dit over, in een paar zinnen…");
-    const divider = this.panesEl.createDiv({
-      cls: "scrinsp-divider",
-      attr: { "aria-label": "Sleep om te verdelen, dubbelklik om te herstellen" },
-    });
-    this.buildPane("notes", "Notes", "Losse aantekeningen, ideeën, to-do's…");
-    this.applyRatio(this.plugin.settings.splitRatio);
-    this.setupDivider(divider);
-
-    this.render(true);
-  }
-
-  async onClose() {
-    this.contentEl.empty();
-  }
-
-  private buildPane(field: Field, label: string, placeholder: string): HTMLElement {
-    const pane = this.panesEl.createDiv({ cls: `scrinsp-pane scrinsp-pane-${field}` });
-    const head = pane.createDiv({ cls: "scrinsp-pane-header" });
-    head.createSpan({ cls: "scrinsp-pane-label", text: label });
-    this.hints[field] = head.createSpan({ cls: "scrinsp-pane-hint" });
-    const area = pane.createEl("textarea", {
-      cls: "scrinsp-textarea",
-      attr: { placeholder, spellcheck: "true", "aria-label": label },
-    });
-    area.addEventListener("input", () => {
-      if (this.shown) this.plugin.write(this.shown, field, area.value);
-    });
-    this.areas[field] = area;
-    return pane;
-  }
-
-  private applyRatio(ratio: number) {
-    const clamped = Math.min(0.85, Math.max(0.15, ratio));
-    this.topPane.style.flex = `0 0 ${(clamped * 100).toFixed(2)}%`;
-    return clamped;
-  }
-
-  private setupDivider(divider: HTMLElement) {
-    let dragging = false;
-    let ratio = this.plugin.settings.splitRatio;
-
-    divider.addEventListener("pointerdown", (evt) => {
-      dragging = true;
-      divider.setPointerCapture(evt.pointerId);
-      divider.addClass("is-dragging");
-      evt.preventDefault();
-    });
-    divider.addEventListener("pointermove", (evt) => {
-      if (!dragging) return;
-      const rect = this.panesEl.getBoundingClientRect();
-      if (rect.height <= 0) return;
-      ratio = this.applyRatio((evt.clientY - rect.top) / rect.height);
-    });
-    const stop = (evt: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
-      divider.removeClass("is-dragging");
-      if (divider.hasPointerCapture(evt.pointerId)) divider.releasePointerCapture(evt.pointerId);
-      this.plugin.settings.splitRatio = ratio;
-      void this.plugin.saveSettings();
-    };
-    divider.addEventListener("pointerup", stop);
-    divider.addEventListener("pointercancel", stop);
-    divider.addEventListener("dblclick", () => {
-      ratio = this.applyRatio(DEFAULT_SETTINGS.splitRatio);
-      this.plugin.settings.splitRatio = ratio;
-      void this.plugin.saveSettings();
-    });
-  }
-
-  focusField(field: Field) {
-    this.areas[field]?.focus();
+    if (!alive) this.setBinderTarget(null);
+    return alive ? target : null;
   }
 
   /**
-   * @param force ook velden overschrijven waarin de cursor staat (bij wisselen van notitie/map).
+   * Bestanden die "in het huidige paneel" geopend zouden worden (verkenner, Longform, snelkiezer,
+   * links) gaan naar het binder-doel zolang dat is ingesteld.
    */
-  render(force: boolean) {
-    if (!this.panesEl) return;
-    const target = this.plugin.target;
-    const switched = target !== this.shown;
-    this.shown = target;
+  private patchGetLeaf() {
+    const workspace = this.app.workspace;
+    const original = workspace.getLeaf;
+    const plugin = this;
+    const patched = function (this: unknown, ...args: unknown[]) {
+      if (args[0] === undefined || args[0] === false) {
+        const target = plugin.liveBinderTarget();
+        if (target) return target;
+      }
+      return (original as (...a: unknown[]) => WorkspaceLeaf).apply(workspace, args);
+    };
+    workspace.getLeaf = patched as typeof workspace.getLeaf;
+    this.register(() => {
+      if (workspace.getLeaf === (patched as typeof workspace.getLeaf)) workspace.getLeaf = original;
+    });
+  }
 
-    this.contentEl.toggleClass("is-empty", !target);
-    if (!target) {
-      this.headerIcon.empty();
-      this.headerTitle.setText("Inspector");
-      this.headerPath.setText("");
-      return;
+  setBinderTarget(leaf: WorkspaceLeaf | null) {
+    if (leaf === this.binderTarget) return;
+    this.binderTarget = leaf;
+    this.markBinderTarget();
+    if (leaf) new Notice("Binder-doel ingesteld: bestanden openen voortaan in dat paneel.");
+  }
+
+  private markBinderTarget() {
+    const target = this.binderTarget;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      leaf.view?.containerEl?.toggleClass("scrivdian-binder-target", leaf === target);
+    });
+    if (target && !this.statusBarEl) {
+      const el = this.addStatusBarItem();
+      el.addClass("mod-clickable");
+      el.setText("Binder-doel actief ✕");
+      el.setAttribute("aria-label", "Klik om het binder-doel te wissen");
+      el.addEventListener("click", () => this.setBinderTarget(null));
+      this.statusBarEl = el;
+    } else if (!target && this.statusBarEl) {
+      this.statusBarEl.remove();
+      this.statusBarEl = null;
     }
+  }
 
-    const isFolder = target instanceof TFolder;
-    const isRoot = isFolder && target.isRoot();
-    setIcon(this.headerIcon, isFolder ? "folder" : "file-text");
-    this.headerTitle.setText(
-      isRoot ? this.app.vault.getName() : target instanceof TFile ? target.basename : target.name,
-    );
-    this.headerPath.setText(isRoot ? "/" : target.parent && !target.parent.isRoot() ? target.parent.path : "");
-
-    for (const field of FIELDS) {
-      const area = this.areas[field];
-      this.hints[field].setText(this.plugin.storageLabel(target, field));
-      const editing = area.ownerDocument.activeElement === area;
-      if (!switched && !force && editing) continue;
-      if (!switched && editing) continue; // instellingen gewijzigd terwijl er getypt wordt
-      const value = this.plugin.read(target, field);
-      if (area.value !== value) area.value = value;
-      if (switched) area.scrollTop = 0;
-    }
+  private lockAndTargetOther() {
+    const { workspace } = this.app;
+    const here = workspace.getMostRecentLeaf();
+    if (!here) return;
+    here.setPinned(true);
+    const others: WorkspaceLeaf[] = [];
+    workspace.iterateRootLeaves((leaf) => {
+      if (leaf !== here && !leaf.getViewState().pinned) others.push(leaf);
+    });
+    const parentOf = (leaf: WorkspaceLeaf) => (leaf as unknown as { parent?: unknown }).parent;
+    const other =
+      others.find((leaf) => parentOf(leaf) !== parentOf(here)) ?? workspace.createLeafBySplit(here, "vertical");
+    this.setBinderTarget(other);
   }
 }
 
-class InspectorSettingTab extends PluginSettingTab {
-  private plugin: ScrivenerInspectorPlugin;
+function structuredCloneSettings(s: Settings): Settings {
+  return JSON.parse(JSON.stringify(s)) as Settings;
+}
 
-  constructor(app: App, plugin: ScrivenerInspectorPlugin) {
-    super(app, plugin);
-    this.plugin = plugin;
+/** Zet of verwijdert %%…%% rond de selectie (Obsidians commentaar, dat Longform bij compileren weglaat). */
+function toggleAnnotation(editor: Editor) {
+  const selection = editor.getSelection();
+  if (selection) {
+    const wrapped = /^%%[\s\S]*%%$/.test(selection) && selection.length >= 4;
+    editor.replaceSelection(wrapped ? selection.slice(2, -2) : `%%${selection}%%`);
+    return;
   }
-
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
-    const s = this.plugin.settings;
-
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text:
-        "Mappen (en bestanden die geen Markdown zijn) hebben geen frontmatter; hun synopsis en notes staan altijd in de plugin-data. " +
-        "Wisselen van opslagplaats verhuist bestaande tekst niet mee.",
-    });
-
-    const storageSetting = (name: string, desc: string, field: Field) => {
-      const storageProp = field === "synopsis" ? "synopsisStorage" : "notesStorage";
-      const keyProp = field === "synopsis" ? "synopsisKey" : "notesKey";
-      new Setting(containerEl)
-        .setName(name)
-        .setDesc(desc)
-        .addDropdown((dd) =>
-          dd
-            .addOption("frontmatter", "Frontmatter van de notitie")
-            .addOption("plugin", "Plugin-data (onzichtbaar in de notitie)")
-            .setValue(s[storageProp])
-            .onChange(async (value) => {
-              s[storageProp] = value as Storage;
-              await this.plugin.saveSettings();
-              this.display();
-            }),
-        );
-      if (s[storageProp] === "frontmatter") {
-        new Setting(containerEl)
-          .setName(`Eigenschap voor ${field}`)
-          .setDesc("Naam van de eigenschap (property) in de frontmatter.")
-          .addText((text) =>
-            text
-              .setPlaceholder(field)
-              .setValue(s[keyProp])
-              .onChange(async (value) => {
-                s[keyProp] = value.trim() || field;
-                await this.plugin.saveSettings();
-              }),
-          );
-      }
-    };
-
-    storageSetting(
-      "Synopsis opslaan in",
-      "In de frontmatter is de synopsis ook bruikbaar in Bases, Dataview en de eigenschappen van de notitie.",
-      "synopsis",
-    );
-    storageSetting(
-      "Notes opslaan in",
-      "Plugin-data houdt lange aantekeningen buiten de notitie zelf.",
-      "notes",
-    );
-
-    new Setting(containerEl)
-      .setName("Map volgen bij klik")
-      .setDesc("Een klik op een map in de bestandsverkenner toont de synopsis en notes van die map.")
-      .addToggle((toggle) =>
-        toggle.setValue(s.followFolderClicks).onChange(async (value) => {
-          s.followFolderClicks = value;
-          await this.plugin.saveSettings();
-        }),
-      );
+  const cursor = editor.getCursor();
+  const line = editor.getLine(cursor.line);
+  // Cursor binnen een bestaande annotatie op deze regel? Dan de tekens weghalen.
+  const re = /%%(.*?)%%/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line))) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (cursor.ch >= start && cursor.ch <= end) {
+      editor.replaceRange(m[1], { line: cursor.line, ch: start }, { line: cursor.line, ch: end });
+      editor.setCursor({ line: cursor.line, ch: Math.max(start, Math.min(cursor.ch - 2, start + m[1].length)) });
+      return;
+    }
   }
+  editor.replaceRange("%%%%", cursor);
+  editor.setCursor({ line: cursor.line, ch: cursor.ch + 2 });
 }
