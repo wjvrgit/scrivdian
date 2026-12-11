@@ -1,0 +1,159 @@
+.workspace-leaf-content[data-type="scrivener-inspector"] .view-content.scrinsp {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+.scrinsp-header {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.scrinsp-header-icon {
+  display: flex;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.scrinsp-header-text {
+  min-width: 0;
+}
+
+.scrinsp-title {
+  font-weight: var(--font-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scrinsp-path {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scrinsp-path:empty {
+  display: none;
+}
+
+.scrinsp-empty {
+  display: none;
+  padding: var(--size-4-6) var(--size-4-4);
+  color: var(--text-muted);
+  text-align: center;
+  font-size: var(--font-ui-small);
+}
+
+.scrinsp.is-empty .scrinsp-empty {
+  display: block;
+}
+
+.scrinsp.is-empty .scrinsp-panes {
+  display: none;
+}
+
+.scrinsp-panes {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.scrinsp-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scrinsp-pane-notes {
+  flex: 1 1 0;
+}
+
+.scrinsp-pane-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3) var(--size-2-2);
+  flex: 0 0 auto;
+}
+
+.scrinsp-pane-label {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.scrinsp-pane-hint {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scrinsp textarea.scrinsp-textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  outline: none;
+  resize: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: var(--size-2-2) var(--size-4-3) var(--size-4-3);
+  font-family: var(--font-text);
+  font-size: var(--font-ui-medium);
+  line-height: var(--line-height-normal);
+  color: var(--text-normal);
+}
+
+.scrinsp textarea.scrinsp-textarea:focus,
+.scrinsp textarea.scrinsp-textarea:hover {
+  border: none;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.scrinsp-pane:focus-within .scrinsp-pane-label {
+  color: var(--text-accent);
+}
+
+.scrinsp-divider {
+  flex: 0 0 9px;
+  cursor: row-resize;
+  position: relative;
+  touch-action: none;
+}
+
+.scrinsp-divider::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 1px;
+  background: var(--background-modifier-border);
+  transition: background-color 120ms ease, height 120ms ease, top 120ms ease;
+}
+
+.scrinsp-divider:hover::after,
+.scrinsp-divider.is-dragging::after {
+  top: 3px;
+  height: 3px;
+  background: var(--interactive-accent);
+}

@@ -1,0 +1,17 @@
+{
+  "name": "scrivdian",
+  "version": "1.0.0",
+  "description": "Scrivener-style Inspector for Obsidian: a synopsis and notes for every note and folder.",
+  "main": "main.js",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "dev": "node esbuild.config.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "latest",
+    "typescript": "^5.4.0"
+  }
+}
