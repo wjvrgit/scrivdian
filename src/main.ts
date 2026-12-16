@@ -11,9 +11,10 @@ import {
   WorkspaceLeaf,
   debounce,
 } from "obsidian";
+import { around } from "monkey-around";
 import { CorkboardView } from "./corkboard";
 import { InspectorView } from "./inspector";
-import { FlatScene } from "./longform";
+import { FlatScene, LongformProject, writeScenes } from "./longform";
 import { InspectorSettingTab } from "./settings";
 import { SnapshotModal, Snapshots } from "./snapshots";
 import {
@@ -29,7 +30,7 @@ import {
   VIEW_CORKBOARD,
   VIEW_INSPECTOR,
 } from "./types";
-import { basename, countWords, dirname } from "./util";
+import { basename, countWords, dirname, findAnnotationAt, toggleAnnotationText } from "./util";
 
 type Pending = Partial<Record<Field, string>>;
 
@@ -46,12 +47,18 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   /** Laatst ingevoerde waarden; winnen van de (trage) metadata-cache tot die is bijgewerkt. */
   private overrides = new Map<TFile, Pending>();
   private inFlight = new Map<TFile, number>();
+  /** Wijzigingen die niet in de frontmatter konden (ongeldige YAML); opnieuw geprobeerd zodra het bestand wijzigt. */
+  private failed = new Map<TFile, Pending>();
+  private failedNotified = new Set<TFile>();
+  private longformWrites = new Map<TFile, number>();
   private flushTimer: number | null = null;
   private ribbons: Record<string, HTMLElement> = {};
   private binderTarget: WorkspaceLeaf | null = null;
   private statusBarEl: HTMLElement | null = null;
 
   private saveDataSoon = debounce(() => void this.persist(), 500, true);
+  /** Voor tekstvelden in de instellingen: niet bij elke toetsaanslag wegschrijven en alles verversen. */
+  saveSettingsSoon = debounce(() => void this.saveSettings(), 600, true);
   private recountSoon = debounce(() => this.eachInspector((v) => v.updateWordCount()), 400, true);
 
   async onload() {
@@ -86,7 +93,10 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     // Klik op een map in de bestandsverkenner.
     this.watchFolderClicks(document);
     this.registerEvent(
-      this.app.workspace.on("window-open", (_w, win) => this.watchFolderClicks(win.document)),
+      this.app.workspace.on("window-open", (_w, win) => {
+        this.watchFolderClicks(win.document);
+        win.document.body.classList.toggle("scrivdian-annotations", this.settings.features.annotations);
+      }),
     );
 
     this.registerEvent(
@@ -136,14 +146,22 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     );
     this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
-        if (!this.pending.has(file) && !this.inFlight.get(file)) this.overrides.delete(file);
-        this.longformOverrides.delete(file);
+        const retry = this.failed.get(file);
+        if (retry) {
+          // De notitie is gewijzigd (mogelijk is de YAML hersteld): probeer de bewaarde wijziging opnieuw.
+          this.failed.delete(file);
+          this.pending.set(file, { ...retry, ...this.pending.get(file) });
+          this.scheduleFlush(50);
+        } else if (!this.pending.has(file) && !this.inFlight.get(file)) {
+          this.overrides.delete(file);
+        }
+        if (!this.longformWrites.get(file)) this.longformOverrides.delete(file);
         this.notifyChanged(file);
         this.eachCorkboard((v) => v.onMetadataChange(file));
       }),
     );
 
-    this.register(() => document.body.classList.remove("scrivdian-annotations"));
+    this.register(() => this.setAnnotationClass(false));
 
     this.app.workspace.onLayoutReady(() => {
       const active = this.app.workspace.getActiveFile();
@@ -154,6 +172,9 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   }
 
   onunload() {
+    this.saveDataSoon.cancel();
+    this.saveSettingsSoon.cancel();
+    this.recountSoon.cancel();
     void this.flushFrontmatter();
     void this.persist();
     this.setBinderTarget(null);
@@ -277,9 +298,19 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     );
     if (!f.inspector) this.app.workspace.detachLeavesOfType(VIEW_INSPECTOR);
     if (!f.corkboard) this.app.workspace.detachLeavesOfType(VIEW_CORKBOARD);
-    document.body.classList.toggle("scrivdian-annotations", f.annotations);
+    this.setAnnotationClass(f.annotations);
     if (!f.binderTarget) this.setBinderTarget(null);
     this.refreshAll();
+  }
+
+  /** Ook in losgemaakte vensters: elk venster heeft een eigen body. */
+  private setAnnotationClass(on: boolean) {
+    const bodies = new Set<HTMLElement>([document.body]);
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const body = leaf.view?.containerEl?.ownerDocument?.body;
+      if (body) bodies.add(body);
+    });
+    bodies.forEach((body) => body.classList.toggle("scrivdian-annotations", on));
   }
 
   private toggleRibbon(key: string, on: boolean, icon: string, title: string, run: () => void) {
@@ -310,7 +341,9 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   }
 
   storageLabel(target: TAbstractFile, field: Field): string {
-    return this.usesFrontmatter(target, field) ? `frontmatter: ${this.keyFor(field)}` : "plugin-data";
+    if (!this.usesFrontmatter(target, field)) return "plugin-data";
+    const unsaved = this.failed.get(target)?.[field] !== undefined;
+    return `frontmatter: ${this.keyFor(field)}${unsaved ? " · niet opgeslagen" : ""}`;
   }
 
   read(target: TAbstractFile, field: Field): string {
@@ -329,9 +362,13 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     if (this.usesFrontmatter(target, field)) {
       this.pending.set(target, { ...this.pending.get(target), [field]: value });
       this.overrides.set(target, { ...this.overrides.get(target), [field]: value });
-      if (this.flushTimer !== null) window.clearTimeout(this.flushTimer);
-      const delay = field === "synopsis" || field === "notes" ? 700 : 50;
-      this.flushTimer = window.setTimeout(() => void this.flushFrontmatter(), delay);
+      // Een eerder mislukte wijziging van dit bestand gaat in dezelfde poging mee.
+      const retry = this.failed.get(target);
+      if (retry) {
+        this.failed.delete(target);
+        this.pending.set(target, { ...retry, ...this.pending.get(target) });
+      }
+      this.scheduleFlush(field === "synopsis" || field === "notes" ? 700 : 50);
     } else {
       const item = { ...this.items[target.path] };
       if (value.trim() === "") delete item[field];
@@ -341,6 +378,11 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       this.saveDataSoon();
     }
     this.notifyChanged(target);
+  }
+
+  private scheduleFlush(delay: number) {
+    if (this.flushTimer !== null) window.clearTimeout(this.flushTimer);
+    this.flushTimer = window.setTimeout(() => void this.flushFrontmatter(), delay);
   }
 
   private async flushFrontmatter() {
@@ -367,12 +409,21 @@ export default class ScrivenerInspectorPlugin extends Plugin {
             else fm[key] = value;
           }
         });
+        this.failedNotified.delete(file);
       } catch (err) {
         console.error("Scrivener Inspector: opslaan in frontmatter mislukt", err);
-        new Notice(
-          `Inspector: kon niet opslaan in de frontmatter van "${file.basename}". Controleer of de YAML bovenaan de notitie geldig is.`,
-          8000,
-        );
+        // De tekst blijft in het paneel staan (gemarkeerd als niet opgeslagen) en wordt opnieuw
+        // weggeschreven zodra de notitie wijzigt, bijvoorbeeld nadat de YAML is hersteld.
+        this.failed.set(file, { ...this.failed.get(file), ...fields });
+        if (!this.failedNotified.has(file)) {
+          this.failedNotified.add(file);
+          new Notice(
+            `Inspector: kon niet opslaan in de frontmatter van "${file.basename}". Herstel de YAML bovenaan de notitie; ` +
+              "de tekst in het paneel wordt daarna alsnog opgeslagen.",
+            10000,
+          );
+        }
+        this.notifyChanged(file);
       } finally {
         const left = (this.inFlight.get(file) ?? 1) - 1;
         if (left <= 0) this.inFlight.delete(file);
@@ -387,21 +438,44 @@ export default class ScrivenerInspectorPlugin extends Plugin {
 
   async wordCount(target: TAbstractFile): Promise<number | null> {
     if (target instanceof TFile) {
-      if (target.extension !== "md") return null;
-      const open = this.app.workspace
-        .getLeavesOfType("markdown")
-        .map((l) => l.view)
-        .find((v): v is MarkdownView => v instanceof MarkdownView && v.file === target);
-      return countWords(open ? open.editor.getValue() : await this.app.vault.cachedRead(target));
+      return target.extension === "md" ? countWords(await this.currentText(target)) : null;
     }
     if (!(target instanceof TFolder)) return null;
     const files: TFile[] = [];
     Vault.recurseChildren(target, (f) => {
       if (f instanceof TFile && f.extension === "md" && !this.snapshots.isSnapshotPath(f.path)) files.push(f);
     });
-    let total = 0;
-    for (const f of files) total += countWords(await this.app.vault.cachedRead(f));
-    return total;
+    const counts = await Promise.all(files.map(async (f) => countWords(await this.currentText(f))));
+    return counts.reduce((sum, n) => sum + n, 0);
+  }
+
+  /** De tekst zoals die nu in de editor staat, ook als Obsidian die nog niet heeft weggeschreven. */
+  async currentText(file: TFile, cached = true): Promise<string> {
+    const open = this.app.workspace
+      .getLeavesOfType("markdown")
+      .map((l) => l.view)
+      .find((v): v is MarkdownView => v instanceof MarkdownView && v.file === file);
+    if (open) return open.editor.getValue();
+    return cached ? this.app.vault.cachedRead(file) : this.app.vault.read(file);
+  }
+
+  /** Schrijft een nieuwe scènevolgorde naar het Longform-indexbestand; het bord toont die meteen. */
+  async writeLongformScenes(project: LongformProject, scenes: FlatScene[]) {
+    const { index } = project;
+    this.longformOverrides.set(index, scenes);
+    this.longformWrites.set(index, (this.longformWrites.get(index) ?? 0) + 1);
+    try {
+      await writeScenes(this.app, index, scenes);
+    } catch (err) {
+      console.error("Scrivener Inspector: Longform-volgorde opslaan mislukt", err);
+      this.longformOverrides.delete(index);
+      new Notice("De nieuwe volgorde kon niet naar het Longform-indexbestand worden geschreven.");
+      this.eachCorkboard((v) => v.renderSoon());
+    } finally {
+      const left = (this.longformWrites.get(index) ?? 1) - 1;
+      if (left <= 0) this.longformWrites.delete(index);
+      else this.longformWrites.set(index, left);
+    }
   }
 
   setOrder(folder: TFolder, names: string[]) {
@@ -416,8 +490,10 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       doc,
       "click",
       (evt: MouseEvent) => {
-        const el = evt.target instanceof Element ? evt.target.closest(".nav-folder-title") : null;
-        const path = el?.getAttribute("data-path");
+        if (!(evt.target instanceof Element)) return;
+        // Het pijltje klapt alleen in en uit; dat telt niet als het kiezen van de map.
+        if (evt.target.closest(".collapse-icon, .nav-folder-collapse-indicator")) return;
+        const path = evt.target.closest(".nav-folder-title")?.getAttribute("data-path");
         if (path == null) return;
         const folder = path === "/" || path === "" ? this.app.vault.getRoot() : this.app.vault.getAbstractFileByPath(path);
         if (!(folder instanceof TFolder)) return;
@@ -431,10 +507,12 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   }
 
   private onRename(file: TAbstractFile, oldPath: string) {
+    let changed = false;
     const rekey = <T>(map: Record<string, T>) => {
       if (map[oldPath] !== undefined) {
         map[file.path] = map[oldPath];
         delete map[oldPath];
+        changed = true;
       }
       if (file instanceof TFolder) {
         const prefix = oldPath + "/";
@@ -442,6 +520,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
           if (!key.startsWith(prefix)) continue;
           map[file.path + "/" + key.slice(prefix.length)] = map[key];
           delete map[key];
+          changed = true;
         }
       }
     };
@@ -451,14 +530,13 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     // Eigen kaartvolgorde van de bovenliggende map bijwerken.
     const oldParent = dirname(oldPath);
     const list = this.order[oldParent];
-    if (list) {
-      const i = list.indexOf(basename(oldPath));
-      if (i >= 0) {
-        if (dirname(file.path) === oldParent) list[i] = file.name;
-        else list.splice(i, 1);
-      }
+    const i = list ? list.indexOf(basename(oldPath)) : -1;
+    if (list && i >= 0) {
+      if (dirname(file.path) === oldParent) list[i] = file.name;
+      else list.splice(i, 1);
+      changed = true;
     }
-    this.saveDataSoon();
+    if (changed) this.saveDataSoon();
 
     if (file instanceof TFile && this.settings.features.snapshots) void this.snapshots.onRename(file, oldPath);
     this.eachInspector((v) => v.render());
@@ -466,16 +544,28 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   }
 
   private onDelete(file: TAbstractFile) {
+    let changed = false;
     const prefix = file.path + "/";
     for (const map of [this.items, this.order] as Record<string, unknown>[]) {
       for (const key of Object.keys(map)) {
-        if (key === file.path || (file instanceof TFolder && key.startsWith(prefix))) delete map[key];
+        if (key === file.path || (file instanceof TFolder && key.startsWith(prefix))) {
+          delete map[key];
+          changed = true;
+        }
       }
     }
-    this.saveDataSoon();
+    const list = this.order[dirname(file.path)];
+    const i = list ? list.indexOf(basename(file.path)) : -1;
+    if (list && i >= 0) {
+      list.splice(i, 1);
+      changed = true;
+    }
+    if (changed) this.saveDataSoon();
     if (file instanceof TFile) {
       this.pending.delete(file);
       this.overrides.delete(file);
+      this.failed.delete(file);
+      this.failedNotified.delete(file);
     }
     const t = this.target;
     if (t && (t === file || t.path.startsWith(prefix))) this.target = null;
@@ -559,20 +649,21 @@ export default class ScrivenerInspectorPlugin extends Plugin {
    * links) gaan naar het binder-doel zolang dat is ingesteld.
    */
   private patchGetLeaf() {
-    const workspace = this.app.workspace;
-    const original = workspace.getLeaf;
     const plugin = this;
-    const patched = function (this: unknown, ...args: unknown[]) {
-      if (args[0] === undefined || args[0] === false) {
-        const target = plugin.liveBinderTarget();
-        if (target) return target;
-      }
-      return (original as (...a: unknown[]) => WorkspaceLeaf).apply(workspace, args);
-    };
-    workspace.getLeaf = patched as typeof workspace.getLeaf;
-    this.register(() => {
-      if (workspace.getLeaf === (patched as typeof workspace.getLeaf)) workspace.getLeaf = original;
+    type GetLeaf = (...args: unknown[]) => WorkspaceLeaf;
+    // monkey-around haalt de patch ook netjes weg als een andere plugin er later overheen patcht.
+    const uninstall = around(this.app.workspace as unknown as { getLeaf: GetLeaf }, {
+      getLeaf(next: GetLeaf): GetLeaf {
+        return function (this: unknown, ...args: unknown[]) {
+          if (args[0] === undefined || args[0] === false) {
+            const target = plugin.liveBinderTarget();
+            if (target) return target;
+          }
+          return next.apply(this, args);
+        };
+      },
     });
+    this.register(uninstall);
   }
 
   setBinderTarget(leaf: WorkspaceLeaf | null) {
@@ -620,28 +711,30 @@ function structuredCloneSettings(s: Settings): Settings {
   return JSON.parse(JSON.stringify(s)) as Settings;
 }
 
-/** Zet of verwijdert %%…%% rond de selectie (Obsidians commentaar, dat Longform bij compileren weglaat). */
+/** Zet of verwijdert %%…%% (Obsidians commentaar, dat Longform bij compileren kan weglaten). */
 function toggleAnnotation(editor: Editor) {
   const selection = editor.getSelection();
   if (selection) {
-    const wrapped = /^%%[\s\S]*%%$/.test(selection) && selection.length >= 4;
-    editor.replaceSelection(wrapped ? selection.slice(2, -2) : `%%${selection}%%`);
+    const replaced = toggleAnnotationText(selection);
+    if (replaced === null) {
+      new Notice("De selectie raakt een annotatie maar half. Selecteer de hele annotatie, of alleen gewone tekst.");
+      return;
+    }
+    editor.replaceSelection(replaced);
+    return;
+  }
+  // Geen selectie: staat de cursor in een annotatie (ook over meerdere regels), dan de tekens weghalen.
+  const text = editor.getValue();
+  const offset = editor.posToOffset(editor.getCursor());
+  const range = findAnnotationAt(text, offset);
+  if (range) {
+    const inner = text.slice(range.start + 2, range.end - 2);
+    editor.replaceRange(inner, editor.offsetToPos(range.start), editor.offsetToPos(range.end));
+    const caret = Math.max(range.start, Math.min(offset - 2, range.start + inner.length));
+    editor.setCursor(editor.offsetToPos(caret));
     return;
   }
   const cursor = editor.getCursor();
-  const line = editor.getLine(cursor.line);
-  // Cursor binnen een bestaande annotatie op deze regel? Dan de tekens weghalen.
-  const re = /%%(.*?)%%/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(line))) {
-    const start = m.index;
-    const end = start + m[0].length;
-    if (cursor.ch >= start && cursor.ch <= end) {
-      editor.replaceRange(m[1], { line: cursor.line, ch: start }, { line: cursor.line, ch: end });
-      editor.setCursor({ line: cursor.line, ch: Math.max(start, Math.min(cursor.ch - 2, start + m[1].length)) });
-      return;
-    }
-  }
   editor.replaceRange("%%%%", cursor);
   editor.setCursor({ line: cursor.line, ch: cursor.ch + 2 });
 }

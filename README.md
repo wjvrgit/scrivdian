@@ -33,7 +33,7 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 
 - Open any folder as a board of index cards: one card per note and per subfolder, with title and synopsis.
 - Edit the synopsis on the card; it stays in sync with the Inspector.
-- Drag a card by its title bar to change the order.
+- Drag a card by its title bar to change the order, or move it one place from its right-click menu.
 - **Longform order.** If the folder is the scene folder of a Longform project, the cards follow Longform's
   scene order, and dragging writes the new order back to the project's index file. Each scene keeps its own
   indentation level. Notes that are not scenes, and subfolders, come after the scenes.
@@ -55,7 +55,7 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 ### Snapshots
 
 - Take a snapshot of a note before you rewrite it, with an optional name.
-- View a snapshot side by side with the current text, or restore it. Restoring puts back the text only,
+- View a snapshot side by side with the current text (it opens in reading view), or restore it. Restoring puts back the text only,
   keeps the note's current properties, and first saves the current text as a new snapshot.
 - Snapshots are ordinary notes in a folder of your choice (default `Snapshots/`), so they sync and back up
   like the rest of your vault, and they move along when you rename or move the note inside Obsidian.
@@ -155,7 +155,8 @@ Good to know:
 - The plugin does not take snapshots of a Longform index file, because Longform would see the copy as a
   second project.
 - Synopsis and notes are plain text fields; Markdown is not rendered in the panel.
-- Dragging cards uses desktop drag and drop; on mobile the board is view-and-edit only.
+- Dragging cards uses desktop drag and drop. On mobile, long-press a card and use **Eén plek naar voren** /
+  **Eén plek naar achteren** to move it.
 
 ## Compatibility
 
@@ -171,6 +172,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/wjvrgit/scrivdia
 npm install
 npm run dev     # rebuild on change
 npm run build   # type-check and build main.js
+npm test        # unit tests for the Obsidian-independent logic
 ```
 
 ## License

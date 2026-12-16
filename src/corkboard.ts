@@ -1,5 +1,5 @@
-import { ItemView, Menu, TAbstractFile, TFile, TFolder, ViewStateResult, WorkspaceLeaf, setIcon } from "obsidian";
-import { LongformProject, findLongformProject, reorderScenes, writeScenes } from "./longform";
+import { ItemView, Menu, Notice, TAbstractFile, TFile, TFolder, ViewStateResult, WorkspaceLeaf, setIcon } from "obsidian";
+import { LongformProject, findLongformProject, reorderScenes } from "./longform";
 import type ScrivenerInspectorPlugin from "./main";
 import { VIEW_CORKBOARD } from "./types";
 import { dirname, naturalCompare } from "./util";
@@ -21,6 +21,7 @@ export class CorkboardView extends ItemView {
   private boardEl!: HTMLElement;
   private built = false;
   private dragged: TAbstractFile | null = null;
+  private dropMark: { el: HTMLElement; before: boolean } | null = null;
   private renderTimer: number | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: ScrivenerInspectorPlugin) {
@@ -268,6 +269,22 @@ export class CorkboardView extends ItemView {
     if (item instanceof TFile) {
       menu.addItem((i) => i.setTitle("Openen in nieuw tabblad").setIcon("file-plus").onClick(() => this.open(item, true)));
     }
+    const position = Array.from(this.cards.keys()).indexOf(item);
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i
+        .setTitle("Eén plek naar voren")
+        .setIcon("arrow-left")
+        .setDisabled(position <= 0)
+        .onClick(() => this.moveBy(item, -1)),
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Eén plek naar achteren")
+        .setIcon("arrow-right")
+        .setDisabled(position < 0 || position >= this.cards.size - 1)
+        .onClick(() => this.moveBy(item, 1)),
+    );
     if (plugin.settings.features.meta) {
       const status = plugin.read(item, "status");
       const label = plugin.read(item, "label");
@@ -296,10 +313,10 @@ export class CorkboardView extends ItemView {
   // -------------------------------------------------------------- slepen
 
   private clearDropMarks() {
-    for (const card of this.cards.values()) {
-      card.el.removeClass("drop-before");
-      card.el.removeClass("drop-after");
-    }
+    if (!this.dropMark) return;
+    this.dropMark.el.removeClass("drop-before");
+    this.dropMark.el.removeClass("drop-after");
+    this.dropMark = null;
   }
 
   private dropPosition(evt: DragEvent): { card: Card; before: boolean } | null {
@@ -317,15 +334,20 @@ export class CorkboardView extends ItemView {
     if (!this.dragged) return;
     evt.preventDefault();
     if (evt.dataTransfer) evt.dataTransfer.dropEffect = "move";
-    this.clearDropMarks();
     const pos = this.dropPosition(evt);
-    if (pos && pos.card.item !== this.dragged) pos.card.el.addClass(pos.before ? "drop-before" : "drop-after");
+    const target = pos && pos.card.item !== this.dragged ? pos : null;
+    // Alleen de DOM aanraken als de doelpositie echt verandert.
+    if (target?.card.el === this.dropMark?.el && target?.before === this.dropMark?.before) return;
+    this.clearDropMarks();
+    if (target) {
+      target.card.el.addClass(target.before ? "drop-before" : "drop-after");
+      this.dropMark = { el: target.card.el, before: target.before };
+    }
   }
 
   private onDrop(evt: DragEvent) {
     const dragged = this.dragged;
-    const folder = this.folder();
-    if (!dragged || !folder) return;
+    if (!dragged) return;
     evt.preventDefault();
     const pos = this.dropPosition(evt);
     this.clearDropMarks();
@@ -340,6 +362,23 @@ export class CorkboardView extends ItemView {
     } else {
       return;
     }
+    this.applyOrder(order);
+  }
+
+  /** Verplaatst een kaartje één plek; ook bruikbaar waar slepen niet werkt (mobiel). */
+  private moveBy(item: TAbstractFile, delta: number) {
+    const order = Array.from(this.cards.keys());
+    const from = order.indexOf(item);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    order.splice(from, 1);
+    order.splice(to, 0, item);
+    this.applyOrder(order);
+  }
+
+  private applyOrder(order: TAbstractFile[]) {
+    const folder = this.folder();
+    if (!folder) return;
     this.plugin.setOrder(
       folder,
       order.map((i) => i.name),
@@ -349,17 +388,21 @@ export class CorkboardView extends ItemView {
     if (project) {
       const names = order.filter((i): i is TFile => i instanceof TFile).map((f) => f.basename);
       const scenes = reorderScenes(project.scenes, names);
-      const changed = scenes.some((s, i) => s.name !== project.scenes[i].name);
-      if (changed) {
-        this.plugin.longformOverrides.set(project.index, scenes);
-        void writeScenes(this.app, project, scenes).catch((err) => {
-          console.error("Scrivener Inspector: Longform-volgorde opslaan mislukt", err);
-          this.plugin.longformOverrides.delete(project.index);
-          this.renderSoon();
-        });
+      if (scenes.some((s, i) => s.name !== project.scenes[i].name)) {
+        void this.plugin.writeLongformScenes(project, scenes);
       }
     }
     this.renderNow();
+
+    // In een Longform-project staan de scènes altijd vóór de overige notities en submappen.
+    const shown = Array.from(this.cards.keys());
+    if (project && shown.some((item, i) => item !== order[i])) {
+      new Notice(
+        "Longform-scènes staan op het bord altijd vóór andere notities en submappen. " +
+          "Voeg een notitie in Longform toe als scène om haar tussen de scènes te zetten.",
+        7000,
+      );
+    }
   }
 
   // ------------------------------------------------------------- events

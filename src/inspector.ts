@@ -29,6 +29,7 @@ export class InspectorView extends ItemView {
   private hints = {} as Record<TextField, HTMLElement>;
   private countToken = 0;
   private lastCount: number | null = null;
+  private counting = false;
 
   constructor(leaf: WorkspaceLeaf, private plugin: ScrivenerInspectorPlugin) {
     super(leaf);
@@ -191,7 +192,7 @@ export class InspectorView extends ItemView {
     return el.ownerDocument.activeElement === el;
   }
 
-  private fillSelect(select: HTMLSelectElement, options: string[], value: string, emptyLabel: string) {
+  private fillSelect(select: HTMLSelectElement, options: string[], value: string, emptyLabel: string, switched: boolean) {
     const wanted = ["", ...options];
     if (value && !options.includes(value)) wanted.push(value);
     const current = Array.from(select.options).map((o) => o.value);
@@ -202,7 +203,7 @@ export class InspectorView extends ItemView {
         el.value = opt;
       }
     }
-    if (!this.isFocused(select) || select.value === "") select.value = value;
+    if (switched || !this.isFocused(select) || select.value === "") select.value = value;
   }
 
   /** Werkt het paneel bij; velden waarin de cursor staat blijven ongemoeid tenzij het doel wisselt. */
@@ -233,7 +234,9 @@ export class InspectorView extends ItemView {
 
     for (const field of TEXT_FIELDS) {
       const area = this.areas[field];
-      this.hints[field].setText(plugin.storageLabel(target, field));
+      const hint = plugin.storageLabel(target, field);
+      this.hints[field].setText(hint);
+      this.hints[field].toggleClass("is-unsaved", hint.endsWith("niet opgeslagen"));
       if (!switched && this.isFocused(area)) continue;
       const value = plugin.read(target, field);
       if (area.value !== value) area.value = value;
@@ -243,12 +246,13 @@ export class InspectorView extends ItemView {
     this.metaEl.toggleClass("is-hidden", !f.meta);
     if (f.meta) {
       const label = plugin.read(target, "label");
-      this.fillSelect(this.statusSelect, plugin.settings.statuses, plugin.read(target, "status"), "Geen status");
+      this.fillSelect(this.statusSelect, plugin.settings.statuses, plugin.read(target, "status"), "Geen status", switched);
       this.fillSelect(
         this.labelSelect,
         plugin.settings.labels.map((l) => l.name),
         label,
         "Geen label",
+        switched,
       );
       const color = plugin.labelColor(label);
       this.labelDot.style.backgroundColor = color ?? "transparent";
@@ -265,10 +269,9 @@ export class InspectorView extends ItemView {
         const value = plugin.read(target, "target");
         if (this.targetInput.value !== value) this.targetInput.value = value;
       }
-      if (switched) {
-        this.lastCount = null;
-        this.updateWordCount();
-      }
+      if (switched) this.lastCount = null;
+      // Ook tellen als het woorddoel net is aangezet terwijl deze notitie al open stond.
+      if (this.lastCount === null && !this.counting) this.updateWordCount();
       this.drawWordCount();
     }
     if (showSnaps && target instanceof TFile) {
@@ -281,11 +284,17 @@ export class InspectorView extends ItemView {
     const target = this.shown;
     if (!this.built || !target || !this.plugin.settings.features.targets) return;
     const token = ++this.countToken;
-    void this.plugin.wordCount(target).then((count) => {
-      if (token !== this.countToken || this.shown !== target) return;
-      this.lastCount = count;
-      this.drawWordCount();
-    });
+    this.counting = true;
+    void this.plugin
+      .wordCount(target)
+      .then((count) => {
+        if (token !== this.countToken || this.shown !== target) return;
+        this.lastCount = count;
+        this.drawWordCount();
+      })
+      .finally(() => {
+        if (token === this.countToken) this.counting = false;
+      });
   }
 
   private drawWordCount() {

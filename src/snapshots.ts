@@ -1,11 +1,6 @@
 import { App, Modal, Notice, Setting, TFile, TFolder } from "obsidian";
 import type ScrivenerInspectorPlugin from "./main";
-import { dirname, joinPath, naturalCompare, timestamp } from "./util";
-
-function splitFrontmatter(text: string): [string, string] {
-  const match = text.match(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/);
-  return match ? [match[0], text.slice(match[0].length)] : ["", text];
-}
+import { dirname, joinFrontmatter, joinPath, naturalCompare, splitFrontmatter, timestamp } from "./util";
 
 export class Snapshots {
   constructor(private app: App, private plugin: ScrivenerInspectorPlugin) {}
@@ -51,7 +46,8 @@ export class Snapshots {
       return null;
     }
     try {
-      const content = await this.app.vault.read(file);
+      // Uit de editor als de notitie open staat: Obsidian schrijft getypte tekst pas na een paar tellen weg.
+      const content = await this.plugin.currentText(file, false);
       const dir = this.dirFor(file.path);
       await this.ensureFolder(dir);
       const clean = title.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
@@ -73,14 +69,17 @@ export class Snapshots {
     const saved = await this.create(file, "voor terugzetten");
     if (!saved) return;
     // Alleen de tekst gaat terug; de huidige eigenschappen (synopsis, status, …) blijven staan.
-    const [frontmatter] = splitFrontmatter(await this.app.vault.read(file));
+    const [frontmatter] = splitFrontmatter(await this.plugin.currentText(file, false));
     const [, body] = splitFrontmatter(await this.app.vault.read(snapshot));
-    await this.app.vault.modify(file, frontmatter + body);
+    await this.app.vault.modify(file, joinFrontmatter(frontmatter, body));
     new Notice(`"${file.basename}" is teruggezet. De vorige tekst staat in een nieuwe snapshot.`);
   }
 
   async remove(snapshot: TFile) {
-    await this.app.vault.trash(snapshot, true);
+    // trashFile volgt de voorkeur van de gebruiker (systeemprullenbak, .trash of definitief); bestaat vanaf Obsidian 1.6.6.
+    const fm = this.app.fileManager as { trashFile?: (f: TFile) => Promise<unknown> };
+    if (typeof fm.trashFile === "function") await fm.trashFile(snapshot);
+    else await this.app.vault.trash(snapshot, true);
     this.plugin.refreshAll();
   }
 
@@ -120,19 +119,23 @@ export class SnapshotModal extends Modal {
     this.titleEl.setText(`Snapshots van ${this.file.basename}`);
 
     let title = "";
+    const create = async () => {
+      await this.plugin.snapshots.create(this.file, title);
+      this.draw();
+    };
     new Setting(contentEl)
       .setName("Nieuwe snapshot")
       .setDesc("Legt de tekst vast zoals die nu is. Een naam is optioneel.")
-      .addText((text) => text.setPlaceholder("Bijv. voor herschrijven").onChange((v) => (title = v)))
-      .addButton((btn) =>
-        btn
-          .setButtonText("Maak snapshot")
-          .setCta()
-          .onClick(async () => {
-            await this.plugin.snapshots.create(this.file, title);
-            this.draw();
-          }),
-      );
+      .addText((text) => {
+        text.setPlaceholder("Bijv. voor herschrijven").onChange((v) => (title = v));
+        text.inputEl.addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter" && !evt.isComposing) {
+            evt.preventDefault();
+            void create();
+          }
+        });
+      })
+      .addButton((btn) => btn.setButtonText("Maak snapshot").setCta().onClick(create));
 
     const snaps = this.plugin.snapshots.list(this.file);
     if (snaps.length === 0) {
@@ -145,7 +148,8 @@ export class SnapshotModal extends Modal {
         .addButton((btn) =>
           btn.setButtonText("Bekijken").onClick(async () => {
             this.close();
-            await this.app.workspace.getLeaf("split", "vertical").openFile(snap);
+            // In leesweergave, zodat je niet per ongeluk in een oude versie verder schrijft.
+            await this.app.workspace.getLeaf("split", "vertical").openFile(snap, { state: { mode: "preview" } });
           }),
         )
         .addButton((btn) =>

@@ -3,3 +3,4 @@ main.js
 *.zip
 .DS_Store
 data.json
+.test-build/

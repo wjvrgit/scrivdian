@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type ScrivenerInspectorPlugin from "./main";
-import { DEFAULT_SETTINGS, Features, LabelDef, Storage } from "./types";
+import { DEFAULT_SETTINGS, Features, Storage } from "./types";
+import { parseLabels } from "./util";
 
 const FEATURES: { key: keyof Features; name: string; desc: string }[] = [
   {
@@ -133,7 +134,7 @@ export class InspectorSettingTab extends PluginSettingTab {
           area.inputEl.rows = 6;
           area.setValue(s.statuses.join("\n")).onChange(async (value) => {
             s.statuses = unique(value.split("\n").map((l) => l.trim()).filter(Boolean));
-            await plugin.saveSettings();
+            plugin.saveSettingsSoon();
           });
         });
       new Setting(containerEl)
@@ -143,7 +144,7 @@ export class InspectorSettingTab extends PluginSettingTab {
           area.inputEl.rows = 7;
           area.setValue(s.labels.map((l) => `${l.name} | ${l.color}`).join("\n")).onChange(async (value) => {
             s.labels = parseLabels(value);
-            await plugin.saveSettings();
+            plugin.saveSettingsSoon();
           });
         });
       this.keySetting("Eigenschap voor status", "statusKey");
@@ -169,7 +170,7 @@ export class InspectorSettingTab extends PluginSettingTab {
             .setValue(s.snapshotFolder)
             .onChange(async (value) => {
               s.snapshotFolder = value.trim().replace(/^\/+|\/+$/g, "") || DEFAULT_SETTINGS.snapshotFolder;
-              await plugin.saveSettings();
+              plugin.saveSettingsSoon();
             }),
         );
     }
@@ -234,7 +235,7 @@ export class InspectorSettingTab extends PluginSettingTab {
           .setValue(s[prop])
           .onChange(async (value) => {
             s[prop] = value.trim() || DEFAULT_SETTINGS[prop];
-            await this.plugin.saveSettings();
+            this.plugin.saveSettingsSoon();
           }),
       );
   }
@@ -242,15 +243,4 @@ export class InspectorSettingTab extends PluginSettingTab {
 
 function unique(list: string[]): string[] {
   return Array.from(new Set(list));
-}
-
-function parseLabels(text: string): LabelDef[] {
-  const labels: LabelDef[] = [];
-  for (const line of text.split("\n")) {
-    const [rawName, rawColor] = line.split("|").map((p) => p.trim());
-    if (!rawName || labels.some((l) => l.name === rawName)) continue;
-    const color = /^#[0-9a-f]{3,8}$/i.test(rawColor ?? "") ? rawColor : "#888888";
-    labels.push({ name: rawName, color });
-  }
-  return labels;
 }

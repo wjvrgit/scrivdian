@@ -1,7 +1,7 @@
 {
   "id": "scrivener-inspector",
   "name": "Scrivener Inspector",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "minAppVersion": "1.5.0",
   "description": "Scrivener-style tools for writers: an Inspector with synopsis and notes, a corkboard, label and status, word targets, snapshots, inline annotations and a binder target. Each part can be switched on or off.",
   "author": "wjvrgit",
