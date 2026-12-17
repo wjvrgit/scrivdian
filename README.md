@@ -1,4 +1,4 @@
-# Scrivdian — Scrivener Inspector for Obsidian
+# Scrivdian
 
 Scrivener-style writing tools for [Obsidian](https://obsidian.md), in one plugin. Every part has its own
 switch, so you only turn on what you use:
@@ -79,7 +79,7 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 ### From Obsidian
 
 1. Open **Settings → Community plugins** and turn off Restricted mode if needed.
-2. Select **Browse** and search for **Scrivener Inspector**.
+2. Select **Browse** and search for **Scrivdian**.
 3. Select **Install**, then **Enable**.
 
 ### With BRAT
@@ -91,22 +91,28 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the
    [latest release](https://github.com/wjvrgit/scrivdian/releases/latest).
-2. Put them in `<your vault>/.obsidian/plugins/scrivener-inspector/`.
-3. Restart Obsidian and enable **Scrivener Inspector** under **Settings → Community plugins**.
+2. Put them in `<your vault>/.obsidian/plugins/scrivdian/`.
+3. Restart Obsidian and enable **Scrivdian** under **Settings → Community plugins**.
+
+### Upgrading from Scrivener Inspector
+
+Up to version 1.1 this plugin was called Scrivener Inspector and lived in the folder `scrivener-inspector`.
+Install Scrivdian next to it and enable it: on its first start it takes over your synopses, notes, card order
+and settings. Then disable and remove Scrivener Inspector. Everything stored in your notes' frontmatter is
+untouched. Statuses and labels you had keep their names.
 
 ## Usage
 
-Turn parts on and off under **Settings → Scrivener Inspector → Onderdelen**. The interface is currently in
-Dutch.
+Turn parts on and off under **Settings → Scrivdian → Parts**.
 
 | Action | How |
 | --- | --- |
 | Show the Inspector for a note | Open the note |
 | Show the Inspector for a folder | Click the folder in the file explorer |
-| Open a folder as a corkboard | Right-click the folder → **Open als corkboard**, or the grid icon in the ribbon |
+| Open a folder as a corkboard | Right-click the folder → **Open as corkboard**, or the grid icon in the ribbon |
 | Reorder cards | Drag a card by its title bar |
 | Set status or label | The dropdowns in the Inspector, or right-click a card |
-| Take a snapshot | **Snapshot maken** in the Inspector, or right-click a note → **Snapshots…** |
+| Take a snapshot | **Take snapshot** in the Inspector, or right-click a note → **Snapshots…** |
 | Resize synopsis and notes | Drag the line between them (double-click to reset) |
 
 ### Commands
@@ -116,15 +122,15 @@ shows up when its part is switched on.
 
 | Command | What it does |
 | --- | --- |
-| **Inspector openen** | Opens and reveals the Inspector |
-| **Naar synopsis springen** / **Naar notes springen** | Moves the cursor to the synopsis or the notes |
-| **Corkboard openen voor de huidige map** | Opens the corkboard for the folder of the current note |
-| **Snapshot maken van de huidige notitie** | Takes a snapshot right away |
-| **Snapshots van de huidige notitie tonen** | Lists the snapshots to view, restore or delete |
-| **Inline-annotatie aan/uit** | Wraps the selection in `%%…%%`, or removes the markers |
-| **Binder-doel: vergrendel dit paneel en open bestanden in het andere** | Pins the current tab and targets the other pane |
-| **Binder-doel: open bestanden voortaan in dit paneel** | Makes the current pane the target |
-| **Binder-doel wissen** | Back to Obsidian's normal behaviour |
+| **Open Inspector** | Opens and reveals the Inspector |
+| **Go to synopsis** / **Go to notes** | Moves the cursor to the synopsis or the notes |
+| **Open corkboard for the current folder** | Opens the corkboard for the folder of the current note |
+| **Take a snapshot of the current note** | Takes a snapshot right away |
+| **Show snapshots of the current note** | Lists the snapshots to view, restore or delete |
+| **Toggle inline annotation** | Wraps the selection in `%%…%%`, or removes the markers |
+| **Binder target: lock this pane and open files in the other** | Pins the current tab and targets the other pane |
+| **Binder target: open files in this pane from now on** | Makes the current pane the target |
+| **Clear binder target** | Back to Obsidian's normal behaviour |
 
 ## Where your data is stored
 
@@ -139,7 +145,7 @@ shows up when its part is switched on.
 Synopsis and notes can each be switched between frontmatter and plugin data, and every property name can
 be changed in the settings. Folders have no frontmatter, so their data always lives in plugin data.
 
-Plugin data is the file `.obsidian/plugins/scrivener-inspector/data.json` in your vault. It is plain JSON,
+Plugin data is the file `.obsidian/plugins/scrivdian/data.json` in your vault. It is plain JSON,
 keyed by path.
 
 Good to know:
@@ -155,8 +161,8 @@ Good to know:
 - The plugin does not take snapshots of a Longform index file, because Longform would see the copy as a
   second project.
 - Synopsis and notes are plain text fields; Markdown is not rendered in the panel.
-- Dragging cards uses desktop drag and drop. On mobile, long-press a card and use **Eén plek naar voren** /
-  **Eén plek naar achteren** to move it.
+- Dragging cards uses desktop drag and drop. On mobile, use **Move one place forward** / **Move one place back**
+  in a card's menu.
 
 ## Compatibility
 
@@ -174,6 +180,10 @@ npm run dev     # rebuild on change
 npm run build   # type-check and build main.js
 npm test        # unit tests for the Obsidian-independent logic
 ```
+
+To release: raise the version in `manifest.json`, `package.json` and `versions.json`, push, then run the
+**Release** workflow (Actions → Release → Run workflow). It builds, tests and publishes a GitHub release
+with `main.js`, `manifest.json` and `styles.css`.
 
 ## License
 

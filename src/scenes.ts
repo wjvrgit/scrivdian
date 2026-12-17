@@ -3,7 +3,7 @@ export interface FlatScene {
   indent: number;
 }
 
-/** Longform bewaart inspringing als geneste lijsten: ["A", ["B", "C"], "D"]. */
+/** Longform stores indentation as nested lists: ["A", ["B", "C"], "D"]. */
 export function flattenScenes(value: unknown, indent = 0, out: FlatScene[] = []): FlatScene[] {
   if (!Array.isArray(value)) return out;
   for (const el of value) {
@@ -37,8 +37,8 @@ export function nestScenes(flat: FlatScene[]): unknown[] {
 }
 
 /**
- * Zet de scènes die een kaartje hebben in de nieuwe volgorde. Elke scène houdt zijn eigen
- * inspringing; scènes zonder kaartje (bestand ontbreekt) blijven op hun plek staan.
+ * Puts the scenes that have a card into the new order. Each scene keeps its own indent;
+ * scenes without a card (file missing) stay where they are.
  */
 export function reorderScenes(scenes: FlatScene[], orderedNames: string[]): FlatScene[] {
   const indentOf = new Map(scenes.map((s) => [s.name, s.indent]));

@@ -1,5 +1,5 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
-import type ScrivenerInspectorPlugin from "./main";
+import type ScrivdianPlugin from "./main";
 import { DEFAULT_SETTINGS, Features, Storage } from "./types";
 import { parseLabels } from "./util";
 
@@ -7,42 +7,42 @@ const FEATURES: { key: keyof Features; name: string; desc: string }[] = [
   {
     key: "inspector",
     name: "Inspector: synopsis & notes",
-    desc: "Paneel in de rechter zijbalk met boven de synopsis en onder de notes van de open notitie of aangeklikte map.",
+    desc: "Panel in the right sidebar with the synopsis on top and the notes below, for the open note or the folder you click.",
   },
   {
     key: "corkboard",
     name: "Corkboard",
-    desc: "Toont de notities en submappen van een map als kaartjes met titel en synopsis; sleep om de volgorde te wijzigen.",
+    desc: "Shows the notes and subfolders of a folder as cards with title and synopsis; drag to change the order.",
   },
   {
     key: "meta",
     name: "Label & status",
-    desc: "Geef notities en mappen een status (bijv. Eerste versie) en een gekleurd label. Zichtbaar in de Inspector en op de kaartjes.",
+    desc: "Give notes and folders a status (e.g. First draft) and a coloured label. Shown in the Inspector and on the cards.",
   },
   {
     key: "targets",
-    name: "Woorddoel",
-    desc: "Woordtelling met optioneel doel en voortgangsbalk onderaan de Inspector, per notitie of per map.",
+    name: "Word target",
+    desc: "Word count with an optional target and progress bar at the bottom of the Inspector, per note or per folder.",
   },
   {
     key: "snapshots",
     name: "Snapshots",
-    desc: "Leg de tekst van een notitie vast vóór een herschrijving en zet een eerdere versie terug.",
+    desc: "Capture the text of a note before a rewrite and restore an earlier version.",
   },
   {
     key: "annotations",
-    name: "Inline-annotaties",
-    desc: "Commando om tekst als annotatie (%%…%%) te markeren, en een opvallende kleur voor annotaties in de editor. Longform laat ze weg met de compile-stap Remove Comments.",
+    name: "Inline annotations",
+    desc: "A command to mark text as an annotation (%%…%%), and a clear colour for annotations in the editor. Longform leaves them out with the Remove Comments compile step.",
   },
   {
     key: "binderTarget",
-    name: "Binder-doel (editor vergrendelen) — experimenteel",
-    desc: "Vergrendel een paneel en laat alles wat je in de verkenner of Longform aanklikt in het andere paneel openen.",
+    name: "Binder target (editor locking) — experimental",
+    desc: "Lock a pane and have everything you click in the file explorer or Longform open in the other pane.",
   },
 ];
 
 export class InspectorSettingTab extends PluginSettingTab {
-  constructor(app: App, private plugin: ScrivenerInspectorPlugin) {
+  constructor(app: App, private plugin: ScrivdianPlugin) {
     super(app, plugin);
   }
 
@@ -52,7 +52,7 @@ export class InspectorSettingTab extends PluginSettingTab {
     const f = s.features;
     containerEl.empty();
 
-    new Setting(containerEl).setName("Onderdelen").setHeading();
+    new Setting(containerEl).setName("Parts").setHeading();
     for (const feature of FEATURES) {
       new Setting(containerEl)
         .setName(feature.name)
@@ -71,24 +71,24 @@ export class InspectorSettingTab extends PluginSettingTab {
       containerEl.createEl("p", {
         cls: "setting-item-description",
         text:
-          "Mappen (en bestanden die geen Markdown zijn) hebben geen frontmatter; hun gegevens staan altijd in de plugin-data. " +
-          "Wisselen van opslagplaats verhuist bestaande tekst niet mee.",
+          "Folders (and files that are not Markdown) have no frontmatter; their data always lives in plugin data. " +
+          "Switching storage does not move text you have already written.",
       });
       this.storageSetting(
-        "Synopsis opslaan in",
-        "In de frontmatter is de synopsis ook bruikbaar in Bases, Dataview en de eigenschappen van de notitie.",
+        "Store synopsis in",
+        "In frontmatter the synopsis can also be used in Bases, Dataview and the note's properties.",
         "synopsisStorage",
         "synopsisKey",
       );
       this.storageSetting(
-        "Notes opslaan in",
-        "Plugin-data houdt lange aantekeningen buiten de notitie zelf.",
+        "Store notes in",
+        "Plugin data keeps long notes out of the note itself.",
         "notesStorage",
         "notesKey",
       );
       new Setting(containerEl)
-        .setName("Map volgen bij klik")
-        .setDesc("Een klik op een map in de bestandsverkenner toont die map in de Inspector.")
+        .setName("Follow folder clicks")
+        .setDesc("Clicking a folder in the file explorer shows that folder in the Inspector.")
         .addToggle((toggle) =>
           toggle.setValue(s.followFolderClicks).onChange(async (value) => {
             s.followFolderClicks = value;
@@ -100,10 +100,10 @@ export class InspectorSettingTab extends PluginSettingTab {
     if (f.corkboard) {
       new Setting(containerEl).setName("Corkboard").setHeading();
       new Setting(containerEl)
-        .setName("Corkboard openen bij klik op een map")
+        .setName("Open corkboard when clicking a folder")
         .setDesc(
-          "Uit: open het bord via rechtsklik op een map → Open als corkboard, de lintknop of het commando. " +
-            "Aan: elke klik op een map in de verkenner opent het bord.",
+          "Off: open the board by right-clicking a folder → Open as corkboard, with the ribbon icon or the command. " +
+            "On: every click on a folder in the file explorer opens the board.",
         )
         .addToggle((toggle) =>
           toggle.setValue(s.corkboardOnFolderClick).onChange(async (value) => {
@@ -112,10 +112,10 @@ export class InspectorSettingTab extends PluginSettingTab {
           }),
         );
       new Setting(containerEl)
-        .setName("Volgorde van Longform gebruiken")
+        .setName("Use Longform's order")
         .setDesc(
-          "Is de map de scènemap van een Longform-project, dan volgen de kaartjes de scènevolgorde van Longform " +
-            "en schrijft slepen de nieuwe volgorde terug naar het indexbestand van het project.",
+          "When the folder is the scene folder of a Longform project, the cards follow Longform's scene order " +
+            "and dragging writes the new order back to the project's index file.",
         )
         .addToggle((toggle) =>
           toggle.setValue(s.longformOrder).onChange(async (value) => {
@@ -128,8 +128,8 @@ export class InspectorSettingTab extends PluginSettingTab {
     if (f.meta) {
       new Setting(containerEl).setName("Label & status").setHeading();
       new Setting(containerEl)
-        .setName("Statussen")
-        .setDesc("Eén status per regel.")
+        .setName("Statuses")
+        .setDesc("One status per line.")
         .addTextArea((area) => {
           area.inputEl.rows = 6;
           area.setValue(s.statuses.join("\n")).onChange(async (value) => {
@@ -139,7 +139,7 @@ export class InspectorSettingTab extends PluginSettingTab {
         });
       new Setting(containerEl)
         .setName("Labels")
-        .setDesc("Eén label per regel, als: Naam | #kleur. Bijvoorbeeld: Marit | #3e63dd")
+        .setDesc("One label per line, as: Name | #colour. For example: Marit | #3e63dd")
         .addTextArea((area) => {
           area.inputEl.rows = 7;
           area.setValue(s.labels.map((l) => `${l.name} | ${l.color}`).join("\n")).onChange(async (value) => {
@@ -147,22 +147,22 @@ export class InspectorSettingTab extends PluginSettingTab {
             plugin.saveSettingsSoon();
           });
         });
-      this.keySetting("Eigenschap voor status", "statusKey");
-      this.keySetting("Eigenschap voor label", "labelKey");
+      this.keySetting("Property for status", "statusKey");
+      this.keySetting("Property for label", "labelKey");
     }
 
     if (f.targets) {
-      new Setting(containerEl).setName("Woorddoel").setHeading();
-      this.keySetting("Eigenschap voor woorddoel", "targetKey");
+      new Setting(containerEl).setName("Word target").setHeading();
+      this.keySetting("Property for word target", "targetKey");
     }
 
     if (f.snapshots) {
       new Setting(containerEl).setName("Snapshots").setHeading();
       new Setting(containerEl)
-        .setName("Map voor snapshots")
+        .setName("Snapshot folder")
         .setDesc(
-          "Snapshots zijn gewone notities in deze map. Voeg de map toe aan Instellingen → Bestanden en links → Uitgesloten bestanden " +
-            "om ze uit zoekresultaten en de snelkiezer te houden.",
+          "Snapshots are ordinary notes in this folder. Add the folder to Settings → Files and links → Excluded files " +
+            "to keep them out of search results and the quick switcher.",
         )
         .addText((text) =>
           text
@@ -176,24 +176,24 @@ export class InspectorSettingTab extends PluginSettingTab {
     }
 
     if (f.annotations) {
-      new Setting(containerEl).setName("Inline-annotaties").setHeading();
+      new Setting(containerEl).setName("Inline annotations").setHeading();
       containerEl.createEl("p", {
         cls: "setting-item-description",
         text:
-          "Selecteer tekst en gebruik het commando “Inline-annotatie aan/uit” (stel zelf een sneltoets in). " +
-          "Annotaties zijn Obsidian-commentaar (%%…%%): onzichtbaar in de leesweergave en weg te laten bij het compileren. " +
-          "Echte voetnoten maak je met Obsidians eigen commando “Voetnoot invoegen”; die gaan wel mee in de export.",
+          "Select text and run the command “Toggle inline annotation” (assign your own hotkey). " +
+          "Annotations are Obsidian comments (%%…%%): hidden in reading view and easy to leave out when compiling. " +
+          "For real footnotes use Obsidian's own command “Insert footnote”; those are exported.",
       });
     }
 
     if (f.binderTarget) {
-      new Setting(containerEl).setName("Binder-doel").setHeading();
+      new Setting(containerEl).setName("Binder target").setHeading();
       containerEl.createEl("p", {
         cls: "setting-item-description",
         text:
-          "Gebruik het commando “Binder-doel: vergrendel dit paneel en open bestanden in het andere”. " +
-          "Het huidige tabblad wordt vastgepind; alles wat je daarna aanklikt opent in het andere paneel (gemarkeerd met een gekleurde rand). " +
-          "Wis het doel met het commando “Binder-doel wissen” of via de statusbalk. Het doel wordt niet onthouden na een herstart.",
+          "Run the command “Binder target: lock this pane and open files in the other”. " +
+          "The current tab is pinned; everything you click after that opens in the other pane (marked with a coloured edge). " +
+          "Clear the target with the command “Clear binder target” or from the status bar. The target is not remembered after a restart.",
       });
     }
   }
@@ -210,8 +210,8 @@ export class InspectorSettingTab extends PluginSettingTab {
       .setDesc(desc)
       .addDropdown((dd) =>
         dd
-          .addOption("frontmatter", "Frontmatter van de notitie")
-          .addOption("plugin", "Plugin-data (onzichtbaar in de notitie)")
+          .addOption("frontmatter", "The note's frontmatter")
+          .addOption("plugin", "Plugin data (not visible in the note)")
           .setValue(s[storageProp])
           .onChange(async (value) => {
             s[storageProp] = value as Storage;
@@ -220,7 +220,7 @@ export class InspectorSettingTab extends PluginSettingTab {
           }),
       );
     if (s[storageProp] === "frontmatter") {
-      this.keySetting(`Eigenschap voor ${keyProp === "synopsisKey" ? "synopsis" : "notes"}`, keyProp);
+      this.keySetting(`Property for ${keyProp === "synopsisKey" ? "synopsis" : "notes"}`, keyProp);
     }
   }
 
@@ -228,7 +228,7 @@ export class InspectorSettingTab extends PluginSettingTab {
     const s = this.plugin.settings;
     new Setting(this.containerEl)
       .setName(name)
-      .setDesc("Naam van de eigenschap (property) in de frontmatter van een notitie.")
+      .setDesc("Name of the property in a note's frontmatter.")
       .addText((text) =>
         text
           .setPlaceholder(DEFAULT_SETTINGS[prop])

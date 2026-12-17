@@ -2,26 +2,26 @@ import type { LabelDef } from "./types";
 
 const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
-/** Splitst een notitie in het frontmatter-blok (met afsluitende regel) en de tekst erna. */
+/** Splits a note into its frontmatter block (closing line included) and the text after it. */
 export function splitFrontmatter(text: string): [string, string] {
   const match = text.match(FRONTMATTER);
   return match ? [match[0], text.slice(match[0].length)] : ["", text];
 }
 
-/** Zet tekst onder een frontmatter-blok; het blok eindigt altijd op een regeleinde. */
+/** Puts text below a frontmatter block; the block always ends with a line break. */
 export function joinFrontmatter(frontmatter: string, body: string): string {
   if (frontmatter && !/\n$/.test(frontmatter)) frontmatter += "\n";
   return frontmatter + body;
 }
 
-/** Telt woorden in de lopende tekst: zonder frontmatter, annotaties, commentaar en linkdoelen. */
+/** Counts the words of the running text: no frontmatter, annotations, comments or link targets. */
 export function countWords(text: string): number {
   const body = splitFrontmatter(text)[1]
     .replace(/%%[\s\S]*?%%/g, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/\[\[[^\]|]*\|/g, "[[") // [[doel|alias]] telt als alias
-    .replace(/\]\([^)\s]*(?:\s+"[^"]*")?\)/g, "]") // [tekst](url) telt als tekst
-    .replace(/\b(?:https?|obsidian):\/\/\S+/g, "url"); // een kale url is één woord
+    .replace(/\[\[[^\]|]*\|/g, "[[") // [[target|alias]] counts as the alias
+    .replace(/\]\([^)\s]*(?:\s+"[^"]*")?\)/g, "]") // [text](url) counts as the text
+    .replace(/\b(?:https?|obsidian):\/\/\S+/g, "url"); // a bare url is one word
   const words = body.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
   return words ? words.length : 0;
 }
@@ -31,7 +31,7 @@ export interface Range {
   end: number;
 }
 
-/** De annotatie (%%…%%, tekens inbegrepen) waarin `offset` valt, of null. */
+/** The annotation (%%…%%, markers included) that contains `offset`, or null. */
 export function findAnnotationAt(text: string, offset: number): Range | null {
   let from = 0;
   for (;;) {
@@ -47,8 +47,8 @@ export function findAnnotationAt(text: string, offset: number): Range | null {
 }
 
 /**
- * Zet annotatietekens om een selectie, of haalt ze weg als de selectie al annotaties bevat.
- * Geeft null als de selectie een annotatie maar half raakt (oneven aantal tekens).
+ * Wraps a selection in annotation markers, or removes them when the selection already has annotations.
+ * Returns null when the selection covers only part of an annotation (odd number of markers).
  */
 export function toggleAnnotationText(selection: string): string | null {
   const markers = selection.split("%%").length - 1;
@@ -95,5 +95,5 @@ export function timestamp(d = new Date()): string {
 }
 
 export function formatNumber(n: number): string {
-  return n.toLocaleString("nl-NL");
+  return n.toLocaleString();
 }

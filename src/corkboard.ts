@@ -1,6 +1,6 @@
 import { ItemView, Menu, Notice, TAbstractFile, TFile, TFolder, ViewStateResult, WorkspaceLeaf, setIcon } from "obsidian";
 import { LongformProject, findLongformProject, reorderScenes } from "./longform";
-import type ScrivenerInspectorPlugin from "./main";
+import type ScrivdianPlugin from "./main";
 import { VIEW_CORKBOARD } from "./types";
 import { dirname, naturalCompare } from "./util";
 
@@ -24,7 +24,7 @@ export class CorkboardView extends ItemView {
   private dropMark: { el: HTMLElement; before: boolean } | null = null;
   private renderTimer: number | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private plugin: ScrivenerInspectorPlugin) {
+  constructor(leaf: WorkspaceLeaf, private plugin: ScrivdianPlugin) {
     super(leaf);
   }
 
@@ -65,7 +65,7 @@ export class CorkboardView extends ItemView {
     const header = root.createDiv({ cls: "scrivcork-header" });
     this.upButton = header.createDiv({
       cls: "clickable-icon scrivcork-up",
-      attr: { "aria-label": "Naar bovenliggende map" },
+      attr: { "aria-label": "Go to parent folder" },
     });
     setIcon(this.upButton, "arrow-up");
     this.upButton.addEventListener("click", () => {
@@ -99,7 +99,7 @@ export class CorkboardView extends ItemView {
     this.app.workspace.requestSaveLayout();
   }
 
-  // ------------------------------------------------------------ gegevens
+  // ---------------------------------------------------------------- data
 
   private collect(folder: TFolder): TAbstractFile[] {
     const { plugin } = this;
@@ -131,7 +131,7 @@ export class CorkboardView extends ItemView {
       const sb = sceneOf(b);
       if (sa >= 0 || sb >= 0) {
         if (sa >= 0 && sb >= 0) return sa - sb;
-        return sa >= 0 ? -1 : 1; // Longform-scènes eerst, in Longform-volgorde
+        return sa >= 0 ? -1 : 1; // Longform scenes first, in Longform order
       }
       return localRank(a) - localRank(b) || naturalCompare(a.name, b.name);
     });
@@ -160,18 +160,18 @@ export class CorkboardView extends ItemView {
       this.headerTitle.setText("Corkboard");
       this.headerInfo.setText("");
       this.upButton.toggleClass("is-hidden", true);
-      this.boardEl.createDiv({ cls: "scrivcork-empty", text: "Deze map bestaat niet meer." });
+      this.boardEl.createDiv({ cls: "scrivcork-empty", text: "This folder no longer exists." });
       return;
     }
 
     const items = this.collect(folder);
     this.headerTitle.setText(folder.isRoot() ? this.app.vault.getName() : folder.name);
-    const count = `${items.length} ${items.length === 1 ? "kaart" : "kaarten"}`;
-    this.headerInfo.setText(this.project ? `${count} · volgorde uit Longform` : count);
+    const count = `${items.length} ${items.length === 1 ? "card" : "cards"}`;
+    this.headerInfo.setText(this.project ? `${count} · order from Longform` : count);
     this.upButton.toggleClass("is-hidden", folder.isRoot());
 
     if (items.length === 0) {
-      this.boardEl.createDiv({ cls: "scrivcork-empty", text: "Deze map bevat nog geen notities of submappen." });
+      this.boardEl.createDiv({ cls: "scrivcork-empty", text: "This folder has no notes or subfolders yet." });
       return;
     }
     items.forEach((item, i) => this.buildCard(item, i + 1));
@@ -256,31 +256,31 @@ export class CorkboardView extends ItemView {
   }
 
   private showMenu(evt: MouseEvent, item: TAbstractFile) {
-    if (evt.target instanceof HTMLTextAreaElement) return; // gewone tekstmenu in de synopsis
+    if (evt.target instanceof HTMLTextAreaElement) return; // the normal text menu inside the synopsis
     evt.preventDefault();
     const { plugin } = this;
     const menu = new Menu();
     menu.addItem((i) =>
       i
-        .setTitle(item instanceof TFolder ? "Open map als corkboard" : "Openen")
+        .setTitle(item instanceof TFolder ? "Open folder as corkboard" : "Open")
         .setIcon(item instanceof TFolder ? "layout-grid" : "file-text")
         .onClick(() => this.open(item, false)),
     );
     if (item instanceof TFile) {
-      menu.addItem((i) => i.setTitle("Openen in nieuw tabblad").setIcon("file-plus").onClick(() => this.open(item, true)));
+      menu.addItem((i) => i.setTitle("Open in new tab").setIcon("file-plus").onClick(() => this.open(item, true)));
     }
     const position = Array.from(this.cards.keys()).indexOf(item);
     menu.addSeparator();
     menu.addItem((i) =>
       i
-        .setTitle("Eén plek naar voren")
+        .setTitle("Move one place forward")
         .setIcon("arrow-left")
         .setDisabled(position <= 0)
         .onClick(() => this.moveBy(item, -1)),
     );
     menu.addItem((i) =>
       i
-        .setTitle("Eén plek naar achteren")
+        .setTitle("Move one place back")
         .setIcon("arrow-right")
         .setDisabled(position < 0 || position >= this.cards.size - 1)
         .onClick(() => this.moveBy(item, 1)),
@@ -310,7 +310,7 @@ export class CorkboardView extends ItemView {
     menu.showAtMouseEvent(evt);
   }
 
-  // -------------------------------------------------------------- slepen
+  // ------------------------------------------------------------ dragging
 
   private clearDropMarks() {
     if (!this.dropMark) return;
@@ -336,7 +336,7 @@ export class CorkboardView extends ItemView {
     if (evt.dataTransfer) evt.dataTransfer.dropEffect = "move";
     const pos = this.dropPosition(evt);
     const target = pos && pos.card.item !== this.dragged ? pos : null;
-    // Alleen de DOM aanraken als de doelpositie echt verandert.
+    // Only touch the DOM when the drop position really changes.
     if (target?.card.el === this.dropMark?.el && target?.before === this.dropMark?.before) return;
     this.clearDropMarks();
     if (target) {
@@ -358,14 +358,14 @@ export class CorkboardView extends ItemView {
       const at = order.indexOf(pos.card.item);
       order.splice(pos.before ? at : at + 1, 0, dragged);
     } else if (!pos) {
-      order.push(dragged); // losgelaten op het lege deel van het bord: achteraan
+      order.push(dragged); // dropped on the empty part of the board: goes last
     } else {
       return;
     }
     this.applyOrder(order);
   }
 
-  /** Verplaatst een kaartje één plek; ook bruikbaar waar slepen niet werkt (mobiel). */
+  /** Moves a card one place; also works where dragging does not (mobile). */
   private moveBy(item: TAbstractFile, delta: number) {
     const order = Array.from(this.cards.keys());
     const from = order.indexOf(item);
@@ -394,12 +394,12 @@ export class CorkboardView extends ItemView {
     }
     this.renderNow();
 
-    // In een Longform-project staan de scènes altijd vóór de overige notities en submappen.
+    // In a Longform project the scenes always come before the other notes and subfolders.
     const shown = Array.from(this.cards.keys());
     if (project && shown.some((item, i) => item !== order[i])) {
       new Notice(
-        "Longform-scènes staan op het bord altijd vóór andere notities en submappen. " +
-          "Voeg een notitie in Longform toe als scène om haar tussen de scènes te zetten.",
+        "Longform scenes always come before other notes and subfolders on the board. " +
+          "Add a note as a scene in Longform to place it between the scenes.",
         7000,
       );
     }
@@ -407,7 +407,7 @@ export class CorkboardView extends ItemView {
 
   // ------------------------------------------------------------- events
 
-  /** Er is iets aangemaakt of verwijderd op dit pad. */
+  /** Something was created or deleted at this path. */
   onVaultChange(path: string) {
     if (path === this.folderPath || dirname(path) === this.folderPath) this.renderSoon();
   }
@@ -423,7 +423,7 @@ export class CorkboardView extends ItemView {
   }
 
   onMetadataChange(file: TFile) {
-    // Volgorde in Longform gewijzigd (of een indexbestand erbij gekomen): bord opnieuw opbouwen.
+    // The order changed in Longform (or an index file appeared): rebuild the board.
     if (file === this.project?.index || this.app.metadataCache.getFileCache(file)?.frontmatter?.longform) {
       if (!this.contentEl.contains(this.contentEl.ownerDocument.activeElement)) this.renderSoon();
     }

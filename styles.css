@@ -1,4 +1,4 @@
-.workspace-leaf-content[data-type="scrivener-inspector"] .view-content.scrinsp {
+.workspace-leaf-content[data-type="scrivdian-inspector"] .view-content.scrinsp {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -213,7 +213,7 @@
   min-width: 0;
 }
 
-/* ---------- Inspector: woorddoel & snapshots ---------- */
+/* ---------- Inspector: word target & snapshots ---------- */
 
 .scrinsp-footer {
   flex: 0 0 auto;
@@ -286,7 +286,7 @@
 
 /* ---------- Corkboard ---------- */
 
-.workspace-leaf-content[data-type="scrivener-corkboard"] .view-content.scrivcork {
+.workspace-leaf-content[data-type="scrivdian-corkboard"] .view-content.scrivcork {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -468,7 +468,7 @@
   color: var(--text-muted);
 }
 
-/* ---------- Inline-annotaties ---------- */
+/* ---------- Inline annotations ---------- */
 
 body.scrivdian-annotations .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-codeblock) .cm-comment {
   color: var(--color-red, #e5484d);
@@ -476,7 +476,7 @@ body.scrivdian-annotations .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-c
   border-radius: 2px;
 }
 
-/* ---------- Binder-doel ---------- */
+/* ---------- Binder target ---------- */
 
 .workspace-leaf-content.scrivdian-binder-target {
   box-shadow: inset 0 3px 0 var(--interactive-accent);

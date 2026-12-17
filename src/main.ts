@@ -4,6 +4,7 @@ import {
   MarkdownView,
   Notice,
   Plugin,
+  normalizePath,
   TAbstractFile,
   TFile,
   TFolder,
@@ -34,20 +35,20 @@ import { basename, countWords, dirname, findAnnotationAt, toggleAnnotationText }
 
 type Pending = Partial<Record<Field, string>>;
 
-export default class ScrivenerInspectorPlugin extends Plugin {
+export default class ScrivdianPlugin extends Plugin {
   settings: Settings = structuredCloneSettings(DEFAULT_SETTINGS);
   items: Record<string, ItemData> = {};
   order: Record<string, string[]> = {};
   target: TAbstractFile | null = null;
   snapshots!: Snapshots;
-  /** Scènevolgorde die al is weggeschreven maar nog niet in de metadata-cache staat. */
+  /** Scene order that has been written but is not in the metadata cache yet. */
   longformOverrides = new Map<TFile, FlatScene[]>();
 
   private pending = new Map<TFile, Pending>();
-  /** Laatst ingevoerde waarden; winnen van de (trage) metadata-cache tot die is bijgewerkt. */
+  /** Latest values entered; they win over the (slow) metadata cache until it catches up. */
   private overrides = new Map<TFile, Pending>();
   private inFlight = new Map<TFile, number>();
-  /** Wijzigingen die niet in de frontmatter konden (ongeldige YAML); opnieuw geprobeerd zodra het bestand wijzigt. */
+  /** Changes that could not be written to frontmatter (invalid YAML); retried when the file changes. */
   private failed = new Map<TFile, Pending>();
   private failedNotified = new Set<TFile>();
   private longformWrites = new Map<TFile, number>();
@@ -57,7 +58,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   private statusBarEl: HTMLElement | null = null;
 
   private saveDataSoon = debounce(() => void this.persist(), 500, true);
-  /** Voor tekstvelden in de instellingen: niet bij elke toetsaanslag wegschrijven en alles verversen. */
+  /** For text fields in the settings: do not write and refresh everything on every keystroke. */
   saveSettingsSoon = debounce(() => void this.saveSettings(), 600, true);
   private recountSoon = debounce(() => this.eachInspector((v) => v.updateWordCount()), 400, true);
 
@@ -71,7 +72,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     this.addCommands();
     this.patchGetLeaf();
 
-    // Open notitie volgen.
+    // Follow the open note.
     this.registerEvent(
       this.app.workspace.on("file-open", (file) => {
         if (file) this.setTarget(file);
@@ -90,7 +91,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       }),
     );
 
-    // Klik op een map in de bestandsverkenner.
+    // A click on a folder in the file explorer.
     this.watchFolderClicks(document);
     this.registerEvent(
       this.app.workspace.on("window-open", (_w, win) => {
@@ -105,7 +106,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
         if (f.inspector) {
           menu.addItem((item) =>
             item
-              .setTitle("Toon in Inspector")
+              .setTitle("Show in Inspector")
               .setIcon("book-open")
               .onClick(async () => {
                 this.setTarget(file);
@@ -116,7 +117,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
         if (f.corkboard && file instanceof TFolder) {
           menu.addItem((item) =>
             item
-              .setTitle("Open als corkboard")
+              .setTitle("Open as corkboard")
               .setIcon("layout-grid")
               .onClick(() => void this.openCorkboard(file)),
           );
@@ -148,7 +149,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       this.app.metadataCache.on("changed", (file) => {
         const retry = this.failed.get(file);
         if (retry) {
-          // De notitie is gewijzigd (mogelijk is de YAML hersteld): probeer de bewaarde wijziging opnieuw.
+          // The note changed (the YAML may have been fixed): retry the change we kept.
           this.failed.delete(file);
           this.pending.set(file, { ...retry, ...this.pending.get(file) });
           this.scheduleFlush(50);
@@ -191,27 +192,27 @@ export default class ScrivenerInspectorPlugin extends Plugin {
 
     this.addCommand({
       id: "open",
-      name: "Inspector openen",
+      name: "Open Inspector",
       checkCallback: when("inspector", () => void this.activateInspector()),
     });
     this.addCommand({
       id: "focus-synopsis",
-      name: "Naar synopsis springen",
+      name: "Go to synopsis",
       checkCallback: when("inspector", () => void this.activateInspector("synopsis")),
     });
     this.addCommand({
       id: "focus-notes",
-      name: "Naar notes springen",
+      name: "Go to notes",
       checkCallback: when("inspector", () => void this.activateInspector("notes")),
     });
     this.addCommand({
       id: "open-corkboard",
-      name: "Corkboard openen voor de huidige map",
+      name: "Open corkboard for the current folder",
       checkCallback: when("corkboard", () => void this.openCorkboard(this.currentFolder())),
     });
     this.addCommand({
       id: "snapshot",
-      name: "Snapshot maken van de huidige notitie",
+      name: "Take a snapshot of the current note",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         if (!this.settings.features.snapshots || !file || file.extension !== "md") return false;
@@ -221,7 +222,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     });
     this.addCommand({
       id: "show-snapshots",
-      name: "Snapshots van de huidige notitie tonen",
+      name: "Show snapshots of the current note",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         if (!this.settings.features.snapshots || !file || file.extension !== "md") return false;
@@ -231,7 +232,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     });
     this.addCommand({
       id: "toggle-annotation",
-      name: "Inline-annotatie aan/uit",
+      name: "Toggle inline annotation",
       editorCheckCallback: (checking, editor) => {
         if (!this.settings.features.annotations) return false;
         if (!checking) toggleAnnotation(editor);
@@ -240,7 +241,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     });
     this.addCommand({
       id: "binder-target-here",
-      name: "Binder-doel: open bestanden voortaan in dit paneel",
+      name: "Binder target: open files in this pane from now on",
       checkCallback: when("binderTarget", () => {
         const leaf = this.app.workspace.getMostRecentLeaf();
         if (leaf) this.setBinderTarget(leaf);
@@ -248,12 +249,12 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     });
     this.addCommand({
       id: "binder-lock",
-      name: "Binder-doel: vergrendel dit paneel en open bestanden in het andere",
+      name: "Binder target: lock this pane and open files in the other",
       checkCallback: when("binderTarget", () => this.lockAndTargetOther()),
     });
     this.addCommand({
       id: "binder-clear",
-      name: "Binder-doel wissen",
+      name: "Clear binder target",
       checkCallback: (checking) => {
         if (!this.settings.features.binderTarget || !this.binderTarget) return false;
         if (!checking) this.setBinderTarget(null);
@@ -265,7 +266,12 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   // ---------------------------------------------------------------- data
 
   private async loadPluginData(): Promise<boolean> {
-    const raw = (await this.loadData()) as Partial<PluginData> | null;
+    let raw = (await this.loadData()) as Partial<PluginData> | null;
+    let imported = false;
+    if (raw == null) {
+      raw = await this.importLegacyData();
+      imported = raw != null;
+    }
     const saved: Partial<Settings> = raw?.settings ?? {};
     this.settings = {
       ...structuredCloneSettings(DEFAULT_SETTINGS),
@@ -274,7 +280,28 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     };
     this.items = raw?.items ?? {};
     this.order = raw?.order ?? {};
-    return raw == null;
+    if (imported) {
+      await this.persist();
+      new Notice(
+        "Scrivdian took over your synopses, notes and settings from Scrivener Inspector. " +
+          "You can now disable and remove the old plugin.",
+        12000,
+      );
+    }
+    return raw == null || imported;
+  }
+
+  /** Before 1.2.0 the plugin id was "scrivener-inspector"; take over its data once, on first run. */
+  private async importLegacyData(): Promise<Partial<PluginData> | null> {
+    const path = normalizePath(`${this.app.vault.configDir}/plugins/scrivener-inspector/data.json`);
+    try {
+      if (!(await this.app.vault.adapter.exists(path))) return null;
+      const data: unknown = JSON.parse(await this.app.vault.adapter.read(path));
+      return data && typeof data === "object" ? (data as Partial<PluginData>) : null;
+    } catch (err) {
+      console.error("Scrivdian: could not import data from Scrivener Inspector", err);
+      return null;
+    }
   }
 
   private async persist() {
@@ -287,13 +314,13 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     this.applyFeatures();
   }
 
-  /** Zet lintknoppen, panelen en stijlen in lijn met de schuifjes. */
+  /** Brings ribbon icons, panels and styles in line with the feature toggles. */
   applyFeatures() {
     const f = this.settings.features;
     this.toggleRibbon("inspector", f.inspector, "book-open", "Inspector (synopsis & notes)", () =>
       void this.activateInspector(),
     );
-    this.toggleRibbon("corkboard", f.corkboard, "layout-grid", "Corkboard van de huidige map", () =>
+    this.toggleRibbon("corkboard", f.corkboard, "layout-grid", "Corkboard for the current folder", () =>
       void this.openCorkboard(this.currentFolder()),
     );
     if (!f.inspector) this.app.workspace.detachLeavesOfType(VIEW_INSPECTOR);
@@ -303,7 +330,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     this.refreshAll();
   }
 
-  /** Ook in losgemaakte vensters: elk venster heeft een eigen body. */
+  /** Pop-out windows too: every window has its own body. */
   private setAnnotationClass(on: boolean) {
     const bodies = new Set<HTMLElement>([document.body]);
     this.app.workspace.iterateAllLeaves((leaf) => {
@@ -341,9 +368,9 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   }
 
   storageLabel(target: TAbstractFile, field: Field): string {
-    if (!this.usesFrontmatter(target, field)) return "plugin-data";
+    if (!this.usesFrontmatter(target, field)) return "plugin data";
     const unsaved = this.failed.get(target)?.[field] !== undefined;
-    return `frontmatter: ${this.keyFor(field)}${unsaved ? " · niet opgeslagen" : ""}`;
+    return `frontmatter: ${this.keyFor(field)}${unsaved ? " · not saved" : ""}`;
   }
 
   read(target: TAbstractFile, field: Field): string {
@@ -362,7 +389,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     if (this.usesFrontmatter(target, field)) {
       this.pending.set(target, { ...this.pending.get(target), [field]: value });
       this.overrides.set(target, { ...this.overrides.get(target), [field]: value });
-      // Een eerder mislukte wijziging van dit bestand gaat in dezelfde poging mee.
+      // An earlier failed change to this file goes along in the same attempt.
       const retry = this.failed.get(target);
       if (retry) {
         this.failed.delete(target);
@@ -393,7 +420,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     const batch = [...this.pending];
     this.pending.clear();
     for (const [file, fields] of batch) {
-      if (this.app.vault.getAbstractFileByPath(file.path) !== file) continue; // intussen verwijderd
+      if (this.app.vault.getAbstractFileByPath(file.path) !== file) continue; // deleted in the meantime
       this.inFlight.set(file, (this.inFlight.get(file) ?? 0) + 1);
       try {
         await this.app.fileManager.processFrontMatter(file, (fm) => {
@@ -411,15 +438,15 @@ export default class ScrivenerInspectorPlugin extends Plugin {
         });
         this.failedNotified.delete(file);
       } catch (err) {
-        console.error("Scrivener Inspector: opslaan in frontmatter mislukt", err);
-        // De tekst blijft in het paneel staan (gemarkeerd als niet opgeslagen) en wordt opnieuw
-        // weggeschreven zodra de notitie wijzigt, bijvoorbeeld nadat de YAML is hersteld.
+        console.error("Scrivdian: saving to frontmatter failed", err);
+        // The text stays in the panel (marked as not saved) and is written again as soon as
+        // the note changes, for example after the YAML has been fixed.
         this.failed.set(file, { ...this.failed.get(file), ...fields });
         if (!this.failedNotified.has(file)) {
           this.failedNotified.add(file);
           new Notice(
-            `Inspector: kon niet opslaan in de frontmatter van "${file.basename}". Herstel de YAML bovenaan de notitie; ` +
-              "de tekst in het paneel wordt daarna alsnog opgeslagen.",
+            `Scrivdian could not save to the frontmatter of "${file.basename}". Fix the YAML at the top of the note; ` +
+              "the text in the panel will then be saved.",
             10000,
           );
         }
@@ -449,7 +476,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     return counts.reduce((sum, n) => sum + n, 0);
   }
 
-  /** De tekst zoals die nu in de editor staat, ook als Obsidian die nog niet heeft weggeschreven. */
+  /** The text as it is in the editor right now, even if Obsidian has not written it to disk yet. */
   async currentText(file: TFile, cached = true): Promise<string> {
     const open = this.app.workspace
       .getLeavesOfType("markdown")
@@ -459,7 +486,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     return cached ? this.app.vault.cachedRead(file) : this.app.vault.read(file);
   }
 
-  /** Schrijft een nieuwe scènevolgorde naar het Longform-indexbestand; het bord toont die meteen. */
+  /** Writes a new scene order to the Longform index file; the board shows it right away. */
   async writeLongformScenes(project: LongformProject, scenes: FlatScene[]) {
     const { index } = project;
     this.longformOverrides.set(index, scenes);
@@ -467,9 +494,9 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     try {
       await writeScenes(this.app, index, scenes);
     } catch (err) {
-      console.error("Scrivener Inspector: Longform-volgorde opslaan mislukt", err);
+      console.error("Scrivdian: saving the Longform order failed", err);
       this.longformOverrides.delete(index);
-      new Notice("De nieuwe volgorde kon niet naar het Longform-indexbestand worden geschreven.");
+      new Notice("The new order could not be written to the Longform index file.");
       this.eachCorkboard((v) => v.renderSoon());
     } finally {
       const left = (this.longformWrites.get(index) ?? 1) - 1;
@@ -491,7 +518,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
       "click",
       (evt: MouseEvent) => {
         if (!(evt.target instanceof Element)) return;
-        // Het pijltje klapt alleen in en uit; dat telt niet als het kiezen van de map.
+        // The arrow only collapses and expands; that does not count as choosing the folder.
         if (evt.target.closest(".collapse-icon, .nav-folder-collapse-indicator")) return;
         const path = evt.target.closest(".nav-folder-title")?.getAttribute("data-path");
         if (path == null) return;
@@ -527,7 +554,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     rekey(this.items);
     rekey(this.order);
 
-    // Eigen kaartvolgorde van de bovenliggende map bijwerken.
+    // Update the parent folder's own card order.
     const oldParent = dirname(oldPath);
     const list = this.order[oldParent];
     const i = list ? list.indexOf(basename(oldPath)) : -1;
@@ -600,7 +627,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     }
   }
 
-  /** De gegevens van één notitie of map zijn gewijzigd. */
+  /** The data of one note or folder changed. */
   notifyChanged(item: TAbstractFile) {
     if (item === this.target) this.eachInspector((v) => v.render());
     this.eachCorkboard((v) => v.updateCard(item));
@@ -631,7 +658,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     this.setTarget(folder);
   }
 
-  // ------------------------------------------------------- binder-doel
+  // ------------------------------------------------------ binder target
 
   private liveBinderTarget(): WorkspaceLeaf | null {
     const target = this.binderTarget;
@@ -645,13 +672,13 @@ export default class ScrivenerInspectorPlugin extends Plugin {
   }
 
   /**
-   * Bestanden die "in het huidige paneel" geopend zouden worden (verkenner, Longform, snelkiezer,
-   * links) gaan naar het binder-doel zolang dat is ingesteld.
+   * Files that would open "in the current pane" (file explorer, Longform, quick switcher, links)
+   * go to the binder target for as long as one is set.
    */
   private patchGetLeaf() {
     const plugin = this;
     type GetLeaf = (...args: unknown[]) => WorkspaceLeaf;
-    // monkey-around haalt de patch ook netjes weg als een andere plugin er later overheen patcht.
+    // monkey-around also removes the patch cleanly when another plugin has patched on top of it.
     const uninstall = around(this.app.workspace as unknown as { getLeaf: GetLeaf }, {
       getLeaf(next: GetLeaf): GetLeaf {
         return function (this: unknown, ...args: unknown[]) {
@@ -670,7 +697,7 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     if (leaf === this.binderTarget) return;
     this.binderTarget = leaf;
     this.markBinderTarget();
-    if (leaf) new Notice("Binder-doel ingesteld: bestanden openen voortaan in dat paneel.");
+    if (leaf) new Notice("Binder target set: files now open in that pane.");
   }
 
   private markBinderTarget() {
@@ -681,8 +708,8 @@ export default class ScrivenerInspectorPlugin extends Plugin {
     if (target && !this.statusBarEl) {
       const el = this.addStatusBarItem();
       el.addClass("mod-clickable");
-      el.setText("Binder-doel actief ✕");
-      el.setAttribute("aria-label", "Klik om het binder-doel te wissen");
+      el.setText("Binder target active ✕");
+      el.setAttribute("aria-label", "Click to clear the binder target");
       el.addEventListener("click", () => this.setBinderTarget(null));
       this.statusBarEl = el;
     } else if (!target && this.statusBarEl) {
@@ -711,19 +738,19 @@ function structuredCloneSettings(s: Settings): Settings {
   return JSON.parse(JSON.stringify(s)) as Settings;
 }
 
-/** Zet of verwijdert %%…%% (Obsidians commentaar, dat Longform bij compileren kan weglaten). */
+/** Adds or removes %%…%% (Obsidian comments, which Longform can leave out when compiling). */
 function toggleAnnotation(editor: Editor) {
   const selection = editor.getSelection();
   if (selection) {
     const replaced = toggleAnnotationText(selection);
     if (replaced === null) {
-      new Notice("De selectie raakt een annotatie maar half. Selecteer de hele annotatie, of alleen gewone tekst.");
+      new Notice("The selection covers only part of an annotation. Select the whole annotation, or plain text only.");
       return;
     }
     editor.replaceSelection(replaced);
     return;
   }
-  // Geen selectie: staat de cursor in een annotatie (ook over meerdere regels), dan de tekens weghalen.
+  // No selection: if the cursor is inside an annotation (also across lines), remove the markers.
   const text = editor.getValue();
   const offset = editor.posToOffset(editor.getCursor());
   const range = findAnnotationAt(text, offset);

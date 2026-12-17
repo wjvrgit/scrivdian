@@ -10,7 +10,7 @@ export interface LongformProject {
   scenes: FlatScene[];
 }
 
-/** Zoekt het Longform-project waarvan `folder` de scènemap is. */
+/** Finds the Longform project whose scene folder is `folder`. */
 export function findLongformProject(
   app: App,
   folder: TFolder,

@@ -1,5 +1,5 @@
 import { ItemView, TAbstractFile, TFile, TFolder, WorkspaceLeaf, setIcon } from "obsidian";
-import type ScrivenerInspectorPlugin from "./main";
+import type ScrivdianPlugin from "./main";
 import { SnapshotModal } from "./snapshots";
 import { DEFAULT_SETTINGS, TextField, VIEW_INSPECTOR } from "./types";
 import { formatNumber } from "./util";
@@ -31,7 +31,7 @@ export class InspectorView extends ItemView {
   private lastCount: number | null = null;
   private counting = false;
 
-  constructor(leaf: WorkspaceLeaf, private plugin: ScrivenerInspectorPlugin) {
+  constructor(leaf: WorkspaceLeaf, private plugin: ScrivdianPlugin) {
     super(leaf);
   }
 
@@ -60,7 +60,7 @@ export class InspectorView extends ItemView {
 
     root.createDiv({
       cls: "scrinsp-empty",
-      text: "Open een notitie of klik op een map om de synopsis en notes te zien.",
+      text: "Open a note or click a folder to see its synopsis and notes.",
     });
 
     // Label & status
@@ -82,25 +82,25 @@ export class InspectorView extends ItemView {
 
     // Synopsis / notes
     this.panesEl = root.createDiv({ cls: "scrinsp-panes" });
-    this.topPane = this.buildPane("synopsis", "Synopsis", "Waar gaat dit over, in een paar zinnen…");
+    this.topPane = this.buildPane("synopsis", "Synopsis", "What is this about, in a few sentences…");
     const divider = this.panesEl.createDiv({
       cls: "scrinsp-divider",
-      attr: { "aria-label": "Sleep om te verdelen, dubbelklik om te herstellen" },
+      attr: { "aria-label": "Drag to resize, double-click to reset" },
     });
-    this.buildPane("notes", "Notes", "Losse aantekeningen, ideeën, to-do's…");
+    this.buildPane("notes", "Notes", "Loose notes, ideas, to-dos…");
     this.applyRatio(this.plugin.settings.splitRatio);
     this.setupDivider(divider);
 
-    // Woorddoel en snapshots
+    // Word target and snapshots
     this.footerEl = root.createDiv({ cls: "scrinsp-footer" });
     this.wordsEl = this.footerEl.createDiv({ cls: "scrinsp-words" });
     const wordsRow = this.wordsEl.createDiv({ cls: "scrinsp-words-row" });
     this.wordsText = wordsRow.createSpan({ cls: "scrinsp-words-text" });
     const targetWrap = wordsRow.createEl("label", { cls: "scrinsp-target" });
-    targetWrap.createSpan({ text: "Doel" });
+    targetWrap.createSpan({ text: "Target" });
     this.targetInput = targetWrap.createEl("input", {
       cls: "scrinsp-target-input",
-      attr: { type: "number", min: "0", step: "100", placeholder: "–", "aria-label": "Woorddoel" },
+      attr: { type: "number", min: "0", step: "100", placeholder: "–", "aria-label": "Word target" },
     });
     this.targetInput.addEventListener("input", () => {
       if (!this.shown) return;
@@ -111,7 +111,7 @@ export class InspectorView extends ItemView {
     this.barFill = bar.createDiv({ cls: "scrinsp-bar-fill" });
 
     this.snapsEl = this.footerEl.createDiv({ cls: "scrinsp-snaps" });
-    const snapNow = this.snapsEl.createEl("button", { text: "Snapshot maken" });
+    const snapNow = this.snapsEl.createEl("button", { text: "Take snapshot" });
     snapNow.addEventListener("click", () => {
       if (this.shown instanceof TFile) void this.plugin.snapshots.create(this.shown);
     });
@@ -206,7 +206,7 @@ export class InspectorView extends ItemView {
     if (switched || !this.isFocused(select) || select.value === "") select.value = value;
   }
 
-  /** Werkt het paneel bij; velden waarin de cursor staat blijven ongemoeid tenzij het doel wisselt. */
+  /** Updates the panel; fields that have the cursor are left alone unless the target switches. */
   render() {
     if (!this.built) return;
     const { plugin } = this;
@@ -236,7 +236,7 @@ export class InspectorView extends ItemView {
       const area = this.areas[field];
       const hint = plugin.storageLabel(target, field);
       this.hints[field].setText(hint);
-      this.hints[field].toggleClass("is-unsaved", hint.endsWith("niet opgeslagen"));
+      this.hints[field].toggleClass("is-unsaved", hint.endsWith("not saved"));
       if (!switched && this.isFocused(area)) continue;
       const value = plugin.read(target, field);
       if (area.value !== value) area.value = value;
@@ -246,12 +246,12 @@ export class InspectorView extends ItemView {
     this.metaEl.toggleClass("is-hidden", !f.meta);
     if (f.meta) {
       const label = plugin.read(target, "label");
-      this.fillSelect(this.statusSelect, plugin.settings.statuses, plugin.read(target, "status"), "Geen status", switched);
+      this.fillSelect(this.statusSelect, plugin.settings.statuses, plugin.read(target, "status"), "No status", switched);
       this.fillSelect(
         this.labelSelect,
         plugin.settings.labels.map((l) => l.name),
         label,
-        "Geen label",
+        "No label",
         switched,
       );
       const color = plugin.labelColor(label);
@@ -270,7 +270,7 @@ export class InspectorView extends ItemView {
         if (this.targetInput.value !== value) this.targetInput.value = value;
       }
       if (switched) this.lastCount = null;
-      // Ook tellen als het woorddoel net is aangezet terwijl deze notitie al open stond.
+      // Also count when the word target was just switched on while this note was already open.
       if (this.lastCount === null && !this.counting) this.updateWordCount();
       this.drawWordCount();
     }
@@ -302,11 +302,11 @@ export class InspectorView extends ItemView {
     const goal = parseInt(this.targetInput.value, 10);
     const hasGoal = Number.isFinite(goal) && goal > 0;
     if (count == null) {
-      this.wordsText.setText("… woorden");
+      this.wordsText.setText("… words");
     } else if (hasGoal) {
-      this.wordsText.setText(`${formatNumber(count)} / ${formatNumber(goal)} woorden`);
+      this.wordsText.setText(`${formatNumber(count)} / ${formatNumber(goal)} words`);
     } else {
-      this.wordsText.setText(`${formatNumber(count)} ${count === 1 ? "woord" : "woorden"}`);
+      this.wordsText.setText(`${formatNumber(count)} ${count === 1 ? "word" : "words"}`);
     }
     const ratio = hasGoal && count != null ? Math.min(1, count / goal) : 0;
     this.barFill.style.width = `${(ratio * 100).toFixed(1)}%`;

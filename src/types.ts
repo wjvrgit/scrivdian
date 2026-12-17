@@ -1,5 +1,5 @@
-export const VIEW_INSPECTOR = "scrivener-inspector";
-export const VIEW_CORKBOARD = "scrivener-corkboard";
+export const VIEW_INSPECTOR = "scrivdian-inspector";
+export const VIEW_CORKBOARD = "scrivdian-corkboard";
 
 export type Field = "synopsis" | "notes" | "status" | "label" | "target";
 export type TextField = "synopsis" | "notes";
@@ -67,14 +67,14 @@ export const DEFAULT_SETTINGS: Settings = {
   followFolderClicks: true,
   corkboardOnFolderClick: false,
   longformOrder: true,
-  statuses: ["Nog doen", "Bezig", "Eerste versie", "Herzien", "Af"],
+  statuses: ["To do", "In progress", "First draft", "Revised", "Done"],
   labels: [
-    { name: "Rood", color: "#e5484d" },
-    { name: "Oranje", color: "#f76b15" },
-    { name: "Geel", color: "#e2a200" },
-    { name: "Groen", color: "#30a46c" },
-    { name: "Blauw", color: "#3e63dd" },
-    { name: "Paars", color: "#8e4ec6" },
+    { name: "Red", color: "#e5484d" },
+    { name: "Orange", color: "#f76b15" },
+    { name: "Yellow", color: "#e2a200" },
+    { name: "Green", color: "#30a46c" },
+    { name: "Blue", color: "#3e63dd" },
+    { name: "Purple", color: "#8e4ec6" },
   ],
   snapshotFolder: "Snapshots",
   splitRatio: 0.4,
