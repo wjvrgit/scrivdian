@@ -1,0 +1,57 @@
+name: Release
+
+# Builds the plugin and publishes a GitHub release with main.js, manifest.json and styles.css.
+# Run it by hand (Actions → Release → Run workflow) or by pushing a tag equal to the version
+# in manifest.json, without a "v" prefix. The tag is created for you on a manual run.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Read version
+        id: version
+        run: |
+          version="$(node -p "require('./manifest.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json version $version"
+            exit 1
+          fi
+          if ! node -e "process.exit(require('./versions.json')['$version'] ? 0 : 1)"; then
+            echo "::error::versions.json has no entry for $version"
+            exit 1
+          fi
+
+      - name: Build and test
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "::error::Release $VERSION already exists. Raise the version in manifest.json, package.json and versions.json first."
+            exit 1
+          fi
+          gh release create "$VERSION" main.js manifest.json styles.css \
+            --title "$VERSION" --generate-notes --target "$GITHUB_SHA"
