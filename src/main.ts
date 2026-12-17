@@ -87,7 +87,8 @@ export default class ScrivdianPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.markBinderTarget()));
     this.registerEvent(
       this.app.workspace.on("editor-change", (_editor, info) => {
-        if (this.settings.features.targets && info.file && info.file === this.target) this.recountSoon();
+        const file = info.file;
+        if (this.settings.features.targets && file && this.inspectorTargets().includes(file)) this.recountSoon();
       }),
     );
 
@@ -138,11 +139,11 @@ export default class ScrivdianPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("create", (file) => this.eachCorkboard((v) => v.onVaultChange(file.path))));
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
-        const t = this.target;
-        if (!this.settings.features.targets || !t) return;
-        if (t === file || (t instanceof TFolder && (t.isRoot() || file.path.startsWith(t.path + "/")))) {
-          this.recountSoon();
-        }
+        if (!this.settings.features.targets) return;
+        const affected = this.inspectorTargets().some(
+          (t) => t === file || (t instanceof TFolder && (t.isRoot() || file.path.startsWith(t.path + "/"))),
+        );
+        if (affected) this.recountSoon();
       }),
     );
     this.registerEvent(
@@ -459,8 +460,24 @@ export default class ScrivdianPlugin extends Plugin {
     }
   }
 
+  /** The labels that can be chosen: named, and each name once. */
+  labels(): LabelDef[] {
+    const seen = new Set<string>();
+    return this.settings.labels.filter((l) => l.name && !seen.has(l.name) && !!seen.add(l.name));
+  }
+
   labelColor(name: string): string | null {
-    return this.settings.labels.find((l: LabelDef) => l.name === name)?.color ?? null;
+    return (name && this.settings.labels.find((l: LabelDef) => l.name === name)?.color) || null;
+  }
+
+  /** What the Inspector panels are showing right now (a pinned panel can differ from the target). */
+  private inspectorTargets(): TAbstractFile[] {
+    const shown: TAbstractFile[] = [];
+    this.eachInspector((v) => {
+      const t = v.current();
+      if (t) shown.push(t);
+    });
+    return shown;
   }
 
   async wordCount(target: TAbstractFile): Promise<number | null> {
@@ -596,6 +613,7 @@ export default class ScrivdianPlugin extends Plugin {
     }
     const t = this.target;
     if (t && (t === file || t.path.startsWith(prefix))) this.target = null;
+    this.eachInspector((v) => v.onDeleted(file));
     this.eachInspector((v) => v.render());
     this.eachCorkboard((v) => v.onVaultChange(file.path));
   }
@@ -629,7 +647,9 @@ export default class ScrivdianPlugin extends Plugin {
 
   /** The data of one note or folder changed. */
   notifyChanged(item: TAbstractFile) {
-    if (item === this.target) this.eachInspector((v) => v.render());
+    this.eachInspector((v) => {
+      if (v.current() === item) v.render();
+    });
     this.eachCorkboard((v) => v.updateCard(item));
   }
 

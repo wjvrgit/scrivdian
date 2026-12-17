@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { flattenScenes, nestScenes, reorderScenes } from "../src/scenes";
 import {
+  cleanFileName,
   countWords,
   dirname,
   findAnnotationAt,
   joinFrontmatter,
   joinPath,
-  parseLabels,
+  toHex6,
   splitFrontmatter,
   toggleAnnotationText,
 } from "../src/util";
@@ -90,11 +91,12 @@ test("annotations: find the annotation around an offset, across lines", () => {
   assert.equal(findAnnotationAt("open %% zonder einde", 10), null);
 });
 
-test("labels and paths", () => {
-  assert.deepEqual(parseLabels("Marit | #3e63dd\n\nKees|rood\nMarit | #000"), [
-    { name: "Marit", color: "#3e63dd" },
-    { name: "Kees", color: "#888888" },
-  ]);
+test("colours, file names and paths", () => {
+  assert.equal(toHex6("#3E63DD"), "#3e63dd");
+  assert.equal(toHex6("#abc"), "#aabbcc");
+  assert.equal(toHex6("#11223344"), "#112233");
+  assert.equal(toHex6("rood"), "#888888");
+  assert.equal(cleanFileName("  Wie: Marit? [deel 1]/2 "), "Wie Marit deel 1 2");
   assert.equal(joinPath("Roman", "/"), "Roman");
   assert.equal(joinPath("", "scenes/"), "scenes");
   assert.equal(joinPath("", "/"), "");

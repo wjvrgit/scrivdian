@@ -1,5 +1,3 @@
-import type { LabelDef } from "./types";
-
 const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
 /** Splits a note into its frontmatter block (closing line included) and the text after it. */
@@ -57,15 +55,18 @@ export function toggleAnnotationText(selection: string): string | null {
   return selection.split("%%").join("");
 }
 
-export function parseLabels(text: string): LabelDef[] {
-  const labels: LabelDef[] = [];
-  for (const line of text.split("\n")) {
-    const [rawName, rawColor] = line.split("|").map((p) => p.trim());
-    if (!rawName || labels.some((l) => l.name === rawName)) continue;
-    const color = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(rawColor ?? "") ? rawColor : "#888888";
-    labels.push({ name: rawName, color });
-  }
-  return labels;
+/** A colour as #rrggbb, which is what a colour picker needs; anything unreadable becomes grey. */
+export function toHex6(color: string): string {
+  const c = (color ?? "").trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(c)) return c;
+  if (/^#[0-9a-f]{8}$/.test(c)) return c.slice(0, 7);
+  if (/^#[0-9a-f]{3,4}$/.test(c)) return "#" + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
+  return "#888888";
+}
+
+/** Makes a note title safe to use as a file name. */
+export function cleanFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 export function joinPath(...parts: string[]): string {

@@ -485,3 +485,59 @@ body.scrivdian-annotations .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-c
 .scrinsp-pane-hint.is-unsaved {
   color: var(--text-error, #e5484d);
 }
+
+/* ---------- Inspector: pin ---------- */
+
+.scrinsp-pin {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.scrinsp-pin.is-active {
+  color: var(--interactive-accent);
+}
+
+.scrinsp-pin svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- Corkboard: filter & new card ---------- */
+
+.scrivcork-filters {
+  display: flex;
+  gap: var(--size-2-3);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.scrivcork-filters select {
+  max-width: 11em;
+  min-width: 0;
+  font-size: var(--font-ui-small);
+}
+
+.scrivcork-filters select.is-filtering {
+  border-color: var(--interactive-accent);
+  color: var(--text-accent);
+}
+
+.scrivcork-add {
+  flex: 0 0 auto;
+}
+
+/* ---------- Settings: one row per label ---------- */
+
+.scrivdian-label-row .setting-item-info {
+  display: none;
+}
+
+.scrivdian-label-row .setting-item-control {
+  justify-content: flex-start;
+  flex: 1 1 auto;
+}
+
+.scrivdian-label-row input[type="text"] {
+  flex: 1 1 auto;
+  max-width: 20em;
+}

@@ -1,7 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type ScrivdianPlugin from "./main";
 import { DEFAULT_SETTINGS, Features, Storage } from "./types";
-import { parseLabels } from "./util";
+import { toHex6 } from "./util";
 
 const FEATURES: { key: keyof Features; name: string; desc: string }[] = [
   {
@@ -139,14 +139,46 @@ export class InspectorSettingTab extends PluginSettingTab {
         });
       new Setting(containerEl)
         .setName("Labels")
-        .setDesc("One label per line, as: Name | #colour. For example: Marit | #3e63dd")
-        .addTextArea((area) => {
-          area.inputEl.rows = 7;
-          area.setValue(s.labels.map((l) => `${l.name} | ${l.color}`).join("\n")).onChange(async (value) => {
-            s.labels = parseLabels(value);
-            plugin.saveSettingsSoon();
-          });
-        });
+        .setDesc(
+          "A label is a name with a colour, for example a point-of-view character or a storyline. " +
+            "Notes remember a label by its name, so a renamed label has to be chosen again on the notes that used it.",
+        )
+        .addButton((btn) =>
+          btn.setButtonText("Add label").onClick(async () => {
+            s.labels.push({ name: "", color: "#888888" });
+            await plugin.saveSettings();
+            this.display();
+          }),
+        );
+      s.labels.forEach((label, i) => {
+        new Setting(containerEl)
+          .setClass("scrivdian-label-row")
+          .addText((text) =>
+            text
+              .setPlaceholder("Label name")
+              .setValue(label.name)
+              .onChange((value) => {
+                label.name = value.trim();
+                plugin.saveSettingsSoon();
+              }),
+          )
+          .addColorPicker((picker) =>
+            picker.setValue(toHex6(label.color)).onChange((value) => {
+              label.color = value;
+              plugin.saveSettingsSoon();
+            }),
+          )
+          .addExtraButton((btn) =>
+            btn
+              .setIcon("trash-2")
+              .setTooltip("Remove label")
+              .onClick(async () => {
+                s.labels.splice(i, 1);
+                await plugin.saveSettings();
+                this.display();
+              }),
+          );
+      });
       this.keySetting("Property for status", "statusKey");
       this.keySetting("Property for label", "labelKey");
     }

@@ -1,4 +1,4 @@
-import { ItemView, TAbstractFile, TFile, TFolder, WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, TAbstractFile, TFile, TFolder, ViewStateResult, WorkspaceLeaf, setIcon } from "obsidian";
 import type ScrivdianPlugin from "./main";
 import { SnapshotModal } from "./snapshots";
 import { DEFAULT_SETTINGS, TextField, VIEW_INSPECTOR } from "./types";
@@ -8,6 +8,10 @@ const TEXT_FIELDS: TextField[] = ["synopsis", "notes"];
 
 export class InspectorView extends ItemView {
   private shown: TAbstractFile | null = null;
+  /** When pinned, the panel stays on this note or folder instead of following what you open. */
+  private pinned: TAbstractFile | null = null;
+  private pinnedPath: string | null = null;
+  private pinButton!: HTMLElement;
   private built = false;
   private headerIcon!: HTMLElement;
   private headerTitle!: HTMLElement;
@@ -47,6 +51,40 @@ export class InspectorView extends ItemView {
     return "book-open";
   }
 
+  getState(): Record<string, unknown> {
+    return { pinned: this.pinned?.path ?? this.pinnedPath };
+  }
+
+  async setState(state: { pinned?: string | null } | null, result: ViewStateResult): Promise<void> {
+    this.pinnedPath = state && typeof state.pinned === "string" ? state.pinned : null;
+    this.pinned = null;
+    await super.setState(state, result);
+    this.render();
+  }
+
+  /** The note or folder this panel shows: the pinned one, or else whatever is open. */
+  current(): TAbstractFile | null {
+    if (!this.pinned && this.pinnedPath) {
+      // Restored from a saved layout: the vault may not have been loaded when the state arrived.
+      this.pinned =
+        this.pinnedPath === "/" ? this.app.vault.getRoot() : this.app.vault.getAbstractFileByPath(this.pinnedPath);
+      if (this.pinned) this.pinnedPath = null;
+    }
+    return this.pinned ?? this.plugin.target;
+  }
+
+  onDeleted(file: TAbstractFile) {
+    const p = this.pinned;
+    if (p && (p === file || p.path.startsWith(file.path + "/"))) this.setPinned(null);
+  }
+
+  private setPinned(target: TAbstractFile | null) {
+    this.pinned = target;
+    this.pinnedPath = null;
+    this.app.workspace.requestSaveLayout();
+    this.render();
+  }
+
   async onOpen() {
     const root = this.contentEl;
     root.empty();
@@ -57,6 +95,9 @@ export class InspectorView extends ItemView {
     const titles = header.createDiv({ cls: "scrinsp-header-text" });
     this.headerTitle = titles.createDiv({ cls: "scrinsp-title" });
     this.headerPath = titles.createDiv({ cls: "scrinsp-path" });
+    this.pinButton = header.createDiv({ cls: "clickable-icon scrinsp-pin" });
+    setIcon(this.pinButton, "pin");
+    this.pinButton.addEventListener("click", () => this.setPinned(this.pinned ? null : this.shown));
 
     root.createDiv({
       cls: "scrinsp-empty",
@@ -211,9 +252,17 @@ export class InspectorView extends ItemView {
     if (!this.built) return;
     const { plugin } = this;
     const f = plugin.settings.features;
-    const target = plugin.target;
+    const target = this.current();
     const switched = target !== this.shown;
     this.shown = target;
+
+    const isPinned = !!this.pinned;
+    this.pinButton.toggleClass("is-active", isPinned);
+    this.pinButton.toggleClass("is-hidden", !target);
+    this.pinButton.setAttribute(
+      "aria-label",
+      isPinned ? "Unpin: follow the note you open again" : "Pin: keep the Inspector on this note",
+    );
 
     this.contentEl.toggleClass("is-empty", !target);
     if (!target) {
@@ -249,7 +298,7 @@ export class InspectorView extends ItemView {
       this.fillSelect(this.statusSelect, plugin.settings.statuses, plugin.read(target, "status"), "No status", switched);
       this.fillSelect(
         this.labelSelect,
-        plugin.settings.labels.map((l) => l.name),
+        plugin.labels().map((l) => l.name),
         label,
         "No label",
         switched,

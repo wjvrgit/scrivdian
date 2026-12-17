@@ -28,6 +28,7 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 - One panel in the right sidebar, split vertically: synopsis at the top, notes at the bottom.
 - Follows the note you open. Click a folder in the file explorer to describe a chapter, part or whole project.
 - Drag the line between the two panes to resize them; double-click it to reset. The split is remembered.
+- **Pin** the Inspector to keep it on the scene you are writing while you open a research or character note.
 
 ### Corkboard
 
@@ -39,13 +40,16 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
   indentation level. Notes that are not scenes, and subfolders, come after the scenes.
 - In other folders the plugin keeps its own card order.
 - Double-click a card's title bar to open the note, or to step into a subfolder. Right-click for status and label.
+- **+** adds a card: a new note in the folder, and in a Longform project also a new scene at the end of the scene list.
+- **Filter** the board by status and by label, for example everything that is still To do, or one character's scenes.
+  Reordering is off while a filter is on.
 
 ### Label & status
 
 - Give a note or folder a status (To do, First draft, Revised…) and a coloured label (a point-of-view
   character, a storyline, anything).
 - Shown on the cards and editable in the Inspector or from a card's right-click menu.
-- The lists of statuses and labels are yours to edit in the settings.
+- The lists of statuses and labels are yours to edit in the settings; each label has its own colour picker.
 
 ### Word target
 
@@ -111,6 +115,8 @@ Turn parts on and off under **Settings → Scrivdian → Parts**.
 | Show the Inspector for a folder | Click the folder in the file explorer |
 | Open a folder as a corkboard | Right-click the folder → **Open as corkboard**, or the grid icon in the ribbon |
 | Reorder cards | Drag a card by its title bar |
+| Add a card | **+** at the top right of the corkboard |
+| Keep the Inspector on one note | The pin at the top right of the Inspector |
 | Set status or label | The dropdowns in the Inspector, or right-click a card |
 | Take a snapshot | **Take snapshot** in the Inspector, or right-click a note → **Snapshots…** |
 | Resize synopsis and notes | Drag the line between them (double-click to reset) |

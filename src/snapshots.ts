@@ -1,6 +1,6 @@
 import { App, Modal, Notice, Setting, TFile, TFolder } from "obsidian";
 import type ScrivdianPlugin from "./main";
-import { dirname, joinFrontmatter, joinPath, naturalCompare, splitFrontmatter, timestamp } from "./util";
+import { cleanFileName, dirname, joinFrontmatter, joinPath, naturalCompare, splitFrontmatter, timestamp } from "./util";
 
 export class Snapshots {
   constructor(private app: App, private plugin: ScrivdianPlugin) {}
@@ -50,7 +50,7 @@ export class Snapshots {
       const content = await this.plugin.currentText(file, false);
       const dir = this.dirFor(file.path);
       await this.ensureFolder(dir);
-      const clean = title.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+      const clean = cleanFileName(title);
       const base = `${dir}/${timestamp()}${clean ? " " + clean : ""}`;
       let path = `${base}.md`;
       for (let i = 2; this.app.vault.getAbstractFileByPath(path); i++) path = `${base} (${i}).md`;

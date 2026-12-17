@@ -1,8 +1,21 @@
-import { ItemView, Menu, Notice, TAbstractFile, TFile, TFolder, ViewStateResult, WorkspaceLeaf, setIcon } from "obsidian";
+import {
+  App,
+  ItemView,
+  Menu,
+  Modal,
+  Notice,
+  Setting,
+  TAbstractFile,
+  TFile,
+  TFolder,
+  ViewStateResult,
+  WorkspaceLeaf,
+  setIcon,
+} from "obsidian";
 import { LongformProject, findLongformProject, reorderScenes } from "./longform";
 import type ScrivdianPlugin from "./main";
 import { VIEW_CORKBOARD } from "./types";
-import { dirname, naturalCompare } from "./util";
+import { cleanFileName, dirname, naturalCompare } from "./util";
 
 interface Card {
   item: TAbstractFile;
@@ -22,6 +35,12 @@ export class CorkboardView extends ItemView {
   private built = false;
   private dragged: TAbstractFile | null = null;
   private dropMark: { el: HTMLElement; before: boolean } | null = null;
+  /** Filter on status and label: null shows everything, "" shows cards without one. */
+  private filter: { status: string | null; label: string | null } = { status: null, label: null };
+  private filtersEl!: HTMLElement;
+  private statusFilter!: HTMLSelectElement;
+  private labelFilter!: HTMLSelectElement;
+  private focusAfterRender: string | null = null;
   private renderTimer: number | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: ScrivdianPlugin) {
@@ -74,6 +93,28 @@ export class CorkboardView extends ItemView {
     });
     this.headerTitle = header.createDiv({ cls: "scrivcork-title" });
     this.headerInfo = header.createDiv({ cls: "scrivcork-info" });
+
+    this.filtersEl = header.createDiv({ cls: "scrivcork-filters" });
+    this.statusFilter = this.filtersEl.createEl("select", {
+      cls: "dropdown",
+      attr: { "aria-label": "Show only cards with this status" },
+    });
+    this.statusFilter.addEventListener("change", () => {
+      this.filter.status = decodeFilter(this.statusFilter.value);
+      this.renderNow();
+    });
+    this.labelFilter = this.filtersEl.createEl("select", {
+      cls: "dropdown",
+      attr: { "aria-label": "Show only cards with this label" },
+    });
+    this.labelFilter.addEventListener("change", () => {
+      this.filter.label = decodeFilter(this.labelFilter.value);
+      this.renderNow();
+    });
+
+    const add = header.createDiv({ cls: "clickable-icon scrivcork-add", attr: { "aria-label": "New card" } });
+    setIcon(add, "plus");
+    add.addEventListener("click", () => this.promptNewCard());
 
     this.boardEl = root.createDiv({ cls: "scrivcork-board" });
     this.boardEl.addEventListener("dragover", (evt) => this.onDragOver(evt));
@@ -164,18 +205,113 @@ export class CorkboardView extends ItemView {
       return;
     }
 
-    const items = this.collect(folder);
+    const all = this.collect(folder);
+    this.drawFilters();
+    const numbered = all.map((item, i) => ({ item, number: i + 1 }));
+    const visible = numbered.filter(({ item }) => this.matches(item));
+
     this.headerTitle.setText(folder.isRoot() ? this.app.vault.getName() : folder.name);
-    const count = `${items.length} ${items.length === 1 ? "card" : "cards"}`;
+    const count = this.isFiltered()
+      ? `${visible.length} of ${all.length} cards`
+      : `${all.length} ${all.length === 1 ? "card" : "cards"}`;
     this.headerInfo.setText(this.project ? `${count} · order from Longform` : count);
     this.upButton.toggleClass("is-hidden", folder.isRoot());
 
-    if (items.length === 0) {
-      this.boardEl.createDiv({ cls: "scrivcork-empty", text: "This folder has no notes or subfolders yet." });
+    if (visible.length === 0) {
+      this.boardEl.createDiv({
+        cls: "scrivcork-empty",
+        text: all.length ? "No cards match the filter." : "This folder has no notes or subfolders yet.",
+      });
       return;
     }
-    items.forEach((item, i) => this.buildCard(item, i + 1));
+    visible.forEach(({ item, number }) => this.buildCard(item, number));
     this.markSelection();
+
+    if (this.focusAfterRender) {
+      for (const card of this.cards.values()) {
+        if (card.item.path === this.focusAfterRender) card.synopsis.focus();
+      }
+      this.focusAfterRender = null;
+    }
+  }
+
+  // -------------------------------------------------------------- filter
+
+  private isFiltered(): boolean {
+    return this.plugin.settings.features.meta && (this.filter.status !== null || this.filter.label !== null);
+  }
+
+  private matches(item: TAbstractFile): boolean {
+    if (!this.isFiltered()) return true;
+    const { status, label } = this.filter;
+    if (status !== null && this.plugin.read(item, "status") !== status) return false;
+    if (label !== null && this.plugin.read(item, "label") !== label) return false;
+    return true;
+  }
+
+  private drawFilters() {
+    const { plugin } = this;
+    this.filtersEl.toggleClass("is-hidden", !plugin.settings.features.meta);
+    const fill = (select: HTMLSelectElement, all: string, none: string, values: string[], current: string | null) => {
+      const wanted = [ALL, ...values, NONE];
+      if (current && !values.includes(current)) wanted.splice(wanted.length - 1, 0, current);
+      const have = Array.from(select.options).map((o) => o.value);
+      if (have.join("\u0000") !== wanted.join("\u0000")) {
+        select.empty();
+        for (const value of wanted) {
+          const option = select.createEl("option", { text: value === ALL ? all : value === NONE ? none : value });
+          option.value = value;
+        }
+      }
+      select.value = encodeFilter(current);
+      select.toggleClass("is-filtering", current !== null);
+    };
+    fill(this.statusFilter, "All statuses", "No status", plugin.settings.statuses, this.filter.status);
+    fill(
+      this.labelFilter,
+      "All labels",
+      "No label",
+      plugin.labels().map((l) => l.name),
+      this.filter.label,
+    );
+  }
+
+  // ------------------------------------------------------------ new card
+
+  private promptNewCard() {
+    const folder = this.folder();
+    if (!folder) return;
+    new NewCardModal(this.app, (title) => void this.createCard(folder, title)).open();
+  }
+
+  private async createCard(folder: TFolder, rawTitle: string) {
+    const title = cleanFileName(rawTitle);
+    if (!title) return;
+    const path = folder.isRoot() ? `${title}.md` : `${folder.path}/${title}.md`;
+    if (this.app.vault.getAbstractFileByPath(path)) {
+      new Notice(`There is already a note called "${title}" in this folder.`);
+      return;
+    }
+    let file: TFile;
+    try {
+      file = await this.app.vault.create(path, "");
+    } catch (err) {
+      console.error("Scrivdian: creating the note failed", err);
+      new Notice("The note could not be created. See the console for details.");
+      return;
+    }
+    // In a Longform project a new note only counts as a scene once it is in the scene list.
+    const project = this.plugin.settings.longformOrder
+      ? findLongformProject(this.app, folder, this.plugin.longformOverrides)
+      : null;
+    if (project && !project.scenes.some((s) => s.name === file.basename)) {
+      await this.plugin.writeLongformScenes(project, [...project.scenes, { name: file.basename, indent: 0 }]);
+    }
+    // A new card has no status or label yet, so it would be hidden by a filter.
+    this.filter = { status: null, label: null };
+    this.focusAfterRender = file.path;
+    this.plugin.setTarget(file);
+    this.renderNow();
   }
 
   private buildCard(item: TAbstractFile, number: number) {
@@ -204,6 +340,12 @@ export class CorkboardView extends ItemView {
     head.addEventListener("dblclick", () => this.open(item, false));
     el.addEventListener("contextmenu", (evt) => this.showMenu(evt, item));
     head.addEventListener("dragstart", (evt) => {
+      if (this.isFiltered()) {
+        // With a filter on, the board does not show the whole order.
+        evt.preventDefault();
+        new Notice("Clear the filter to reorder cards.");
+        return;
+      }
       this.dragged = item;
       el.addClass("is-dragging");
       evt.dataTransfer?.setData("text/plain", item.path);
@@ -241,6 +383,11 @@ export class CorkboardView extends ItemView {
 
   updateCard(item: TAbstractFile) {
     const card = this.cards.get(item);
+    // With a filter on, a changed status or label can make a card appear or disappear.
+    if (this.isFiltered() && dirname(item.path) === this.folderPath && this.matches(item) !== !!card) {
+      this.renderSoon();
+      return;
+    }
     if (card) this.fillCard(card, false);
   }
 
@@ -269,7 +416,7 @@ export class CorkboardView extends ItemView {
     if (item instanceof TFile) {
       menu.addItem((i) => i.setTitle("Open in new tab").setIcon("file-plus").onClick(() => this.open(item, true)));
     }
-    const position = Array.from(this.cards.keys()).indexOf(item);
+    const position = this.isFiltered() ? -1 : Array.from(this.cards.keys()).indexOf(item);
     menu.addSeparator();
     menu.addItem((i) =>
       i
@@ -298,7 +445,7 @@ export class CorkboardView extends ItemView {
         );
       }
       menu.addSeparator();
-      for (const l of plugin.settings.labels) {
+      for (const l of plugin.labels()) {
         menu.addItem((i) =>
           i
             .setTitle(`Label: ${l.name}`)
@@ -367,6 +514,7 @@ export class CorkboardView extends ItemView {
 
   /** Moves a card one place; also works where dragging does not (mobile). */
   private moveBy(item: TAbstractFile, delta: number) {
+    if (this.isFiltered()) return;
     const order = Array.from(this.cards.keys());
     const from = order.indexOf(item);
     const to = from + delta;
@@ -427,5 +575,50 @@ export class CorkboardView extends ItemView {
     if (file === this.project?.index || this.app.metadataCache.getFileCache(file)?.frontmatter?.longform) {
       if (!this.contentEl.contains(this.contentEl.ownerDocument.activeElement)) this.renderSoon();
     }
+  }
+}
+
+const ALL = "\u0001all";
+const NONE = "\u0001none";
+
+function encodeFilter(value: string | null): string {
+  return value === null ? ALL : value === "" ? NONE : value;
+}
+
+function decodeFilter(value: string): string | null {
+  return value === ALL ? null : value === NONE ? "" : value;
+}
+
+class NewCardModal extends Modal {
+  constructor(app: App, private onSubmit: (title: string) => void) {
+    super(app);
+  }
+
+  onOpen() {
+    this.titleEl.setText("New card");
+    let title = "";
+    const submit = () => {
+      if (!title.trim()) return;
+      this.close();
+      this.onSubmit(title);
+    };
+    new Setting(this.contentEl)
+      .setName("Title")
+      .setDesc("Becomes the name of the new note.")
+      .addText((text) => {
+        text.onChange((value) => (title = value));
+        text.inputEl.addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter" && !evt.isComposing) {
+            evt.preventDefault();
+            submit();
+          }
+        });
+        window.setTimeout(() => text.inputEl.focus(), 0);
+      })
+      .addButton((btn) => btn.setButtonText("Create").setCta().onClick(submit));
+  }
+
+  onClose() {
+    this.contentEl.empty();
   }
 }
