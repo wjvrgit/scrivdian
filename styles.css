@@ -297,8 +297,9 @@
 
 .scrivcork-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-4-2);
+  gap: var(--size-2-3) var(--size-4-2);
   padding: var(--size-4-2) var(--size-4-4);
   border-bottom: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
@@ -306,6 +307,7 @@
 }
 
 .scrivcork-title {
+  min-width: 0;
   font-weight: var(--font-semibold);
   white-space: nowrap;
   overflow: hidden;
@@ -314,9 +316,12 @@
 
 .scrivcork-info {
   margin-left: auto;
+  min-width: 0;
   font-size: var(--font-ui-smaller);
   color: var(--text-faint);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .scrivcork-board {
@@ -435,6 +440,32 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The card menu button: appears on hover, and is always there on touch screens. */
+.scrivcork-card-menu {
+  flex: 0 0 auto;
+  padding: var(--size-2-1);
+  margin: calc(-1 * var(--size-2-1)) calc(-1 * var(--size-2-1)) calc(-1 * var(--size-2-1)) 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.scrivcork-card-menu svg {
+  width: 14px;
+  height: 14px;
+}
+
+.scrivcork-card:hover .scrivcork-card-menu,
+.scrivcork-card:focus-within .scrivcork-card-menu,
+.is-mobile .scrivcork-card-menu {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .scrivcork-card-menu {
+    opacity: 1;
+  }
+}
+
 .scrivcork textarea.scrivcork-card-synopsis,
 .scrivcork textarea.scrivcork-card-synopsis:hover,
 .scrivcork textarea.scrivcork-card-synopsis:focus {
@@ -506,6 +537,7 @@ body.scrivdian-annotations .markdown-source-view.mod-cm6 .cm-line:not(.HyperMD-c
 
 .scrivcork-filters {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--size-2-3);
   flex: 0 1 auto;
   min-width: 0;

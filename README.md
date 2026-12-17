@@ -29,12 +29,14 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 - Follows the note you open. Click a folder in the file explorer to describe a chapter, part or whole project.
 - Drag the line between the two panes to resize them; double-click it to reset. The split is remembered.
 - **Pin** the Inspector to keep it on the scene you are writing while you open a research or character note.
+  **Show in Inspector** on another note or folder releases the pin.
 
 ### Corkboard
 
 - Open any folder as a board of index cards: one card per note and per subfolder, with title and synopsis.
 - Edit the synopsis on the card; it stays in sync with the Inspector.
-- Drag a card by its title bar to change the order, or move it one place from its right-click menu.
+- Drag a card by its title bar to change the order, or move it one place from the card menu (right-click the card,
+  or use the ⋮ button in its title bar).
 - **Longform order.** If the folder is the scene folder of a Longform project, the cards follow Longform's
   scene order, and dragging writes the new order back to the project's index file. Each scene keeps its own
   indentation level. Notes that are not scenes, and subfolders, come after the scenes.
@@ -48,7 +50,7 @@ compiler, this plugin adds the Inspector, the corkboard and the rest.
 
 - Give a note or folder a status (To do, First draft, Revised…) and a coloured label (a point-of-view
   character, a storyline, anything).
-- Shown on the cards and editable in the Inspector or from a card's right-click menu.
+- Shown on the cards and editable in the Inspector or from the card menu.
 - The lists of statuses and labels are yours to edit in the settings; each label has its own colour picker.
 
 ### Word target
@@ -117,7 +119,7 @@ Turn parts on and off under **Settings → Scrivdian → Parts**.
 | Reorder cards | Drag a card by its title bar |
 | Add a card | **+** at the top right of the corkboard |
 | Keep the Inspector on one note | The pin at the top right of the Inspector |
-| Set status or label | The dropdowns in the Inspector, or right-click a card |
+| Set status or label | The dropdowns in the Inspector, or the card menu (right-click or ⋮) |
 | Take a snapshot | **Take snapshot** in the Inspector, or right-click a note → **Snapshots…** |
 | Resize synopsis and notes | Drag the line between them (double-click to reset) |
 
@@ -167,12 +169,12 @@ Good to know:
 - The plugin does not take snapshots of a Longform index file, because Longform would see the copy as a
   second project.
 - Synopsis and notes are plain text fields; Markdown is not rendered in the panel.
-- Dragging cards uses desktop drag and drop. On mobile, use **Move one place forward** / **Move one place back**
-  in a card's menu.
+- Dragging cards uses desktop drag and drop. On mobile, tap the ⋮ button on a card and use **Move one place forward** /
+  **Move one place back**.
 
 ## Compatibility
 
-Requires Obsidian 1.5.0 or newer. Works on desktop and mobile.
+Requires Obsidian 1.6.6 or newer. Works on desktop and mobile.
 
 ## Support
 
@@ -185,6 +187,7 @@ npm install
 npm run dev     # rebuild on change
 npm run build   # type-check and build main.js
 npm test        # unit tests for the Obsidian-independent logic
+npm run lint    # the checks of Obsidian's plugin review (eslint-plugin-obsidianmd)
 ```
 
 To release: raise the version in `manifest.json`, `package.json` and `versions.json`, push, then run the

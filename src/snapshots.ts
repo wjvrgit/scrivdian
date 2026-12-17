@@ -76,10 +76,8 @@ export class Snapshots {
   }
 
   async remove(snapshot: TFile) {
-    // trashFile follows the user's preference (system trash, .trash or permanent); exists since Obsidian 1.6.6.
-    const fm = this.app.fileManager as { trashFile?: (f: TFile) => Promise<unknown> };
-    if (typeof fm.trashFile === "function") await fm.trashFile(snapshot);
-    else await this.app.vault.trash(snapshot, true);
+    // trashFile follows the user's preference (system trash, .trash or permanent).
+    await this.app.fileManager.trashFile(snapshot);
     this.plugin.refreshAll();
   }
 
@@ -158,14 +156,13 @@ export class SnapshotModal extends Modal {
             this.draw();
           }),
         )
-        .addButton((btn) =>
-          btn
-            .setButtonText("Delete")
-            .setWarning()
-            .onClick(async () => {
-              await this.plugin.snapshots.remove(snap);
-              this.draw();
-            }),
+        .addButton((btn) => {
+          btn.setButtonText("Delete").onClick(async () => {
+            await this.plugin.snapshots.remove(snap);
+            this.draw();
+          });
+          btn.buttonEl.addClass("mod-warning");
+        }
         );
     }
   }

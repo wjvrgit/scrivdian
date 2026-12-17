@@ -31,7 +31,7 @@ import {
   VIEW_CORKBOARD,
   VIEW_INSPECTOR,
 } from "./types";
-import { basename, countWords, dirname, findAnnotationAt, toggleAnnotationText } from "./util";
+import { basename, countWords, dirname, eventElement, findAnnotationAt, scalarText, toggleAnnotationText } from "./util";
 
 type Pending = Partial<Record<Field, string>>;
 
@@ -50,6 +50,7 @@ export default class ScrivdianPlugin extends Plugin {
   private inFlight = new Map<TFile, number>();
   /** Changes that could not be written to frontmatter (invalid YAML); retried when the file changes. */
   private failed = new Map<TFile, Pending>();
+  private watchedDocs = new WeakSet<Document>();
   private failedNotified = new Set<TFile>();
   private longformWrites = new Map<TFile, number>();
   private flushTimer: number | null = null;
@@ -92,8 +93,11 @@ export default class ScrivdianPlugin extends Plugin {
       }),
     );
 
-    // A click on a folder in the file explorer.
-    this.watchFolderClicks(document);
+    // A click on a folder in the file explorer, in every window that is or will be open.
+    for (const doc of this.documents()) this.watchFolderClicks(doc);
+    this.app.workspace.onLayoutReady(() => {
+      for (const doc of this.documents()) this.watchFolderClicks(doc);
+    });
     this.registerEvent(
       this.app.workspace.on("window-open", (_w, win) => {
         this.watchFolderClicks(win.document);
@@ -112,6 +116,8 @@ export default class ScrivdianPlugin extends Plugin {
               .onClick(async () => {
                 this.setTarget(file);
                 await this.activateInspector();
+                // Asking for a specific note or folder wins over a pin.
+                this.eachInspector((v) => v.unpin());
               }),
           );
         }
@@ -298,7 +304,7 @@ export default class ScrivdianPlugin extends Plugin {
     try {
       if (!(await this.app.vault.adapter.exists(path))) return null;
       const data: unknown = JSON.parse(await this.app.vault.adapter.read(path));
-      return data && typeof data === "object" ? (data as Partial<PluginData>) : null;
+      return data && typeof data === "object" ? data : null;
     } catch (err) {
       console.error("Scrivdian: could not import data from Scrivener Inspector", err);
       return null;
@@ -331,13 +337,19 @@ export default class ScrivdianPlugin extends Plugin {
     this.refreshAll();
   }
 
+  /** The document of every open window: the main one and the pop-outs. */
+  private documents(): Set<Document> {
+    const docs = new Set<Document>([activeDocument]);
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const doc = leaf.view?.containerEl?.ownerDocument;
+      if (doc) docs.add(doc);
+    });
+    return docs;
+  }
+
   /** Pop-out windows too: every window has its own body. */
   private setAnnotationClass(on: boolean) {
-    const bodies = new Set<HTMLElement>([document.body]);
-    this.app.workspace.iterateAllLeaves((leaf) => {
-      const body = leaf.view?.containerEl?.ownerDocument?.body;
-      if (body) bodies.add(body);
-    });
+    const bodies = [...this.documents()].map((doc) => doc.body);
     bodies.forEach((body) => body.classList.toggle("scrivdian-annotations", on));
   }
 
@@ -378,10 +390,9 @@ export default class ScrivdianPlugin extends Plugin {
     if (this.usesFrontmatter(target, field)) {
       const override = this.overrides.get(target)?.[field];
       if (override !== undefined) return override;
-      const value = this.app.metadataCache.getFileCache(target)?.frontmatter?.[this.keyFor(field)];
-      if (value == null) return "";
-      if (Array.isArray(value)) return value.map(String).join("\n");
-      return String(value);
+      const value: unknown = this.app.metadataCache.getFileCache(target)?.frontmatter?.[this.keyFor(field)];
+      if (Array.isArray(value)) return value.map(scalarText).join("\n");
+      return scalarText(value);
     }
     return this.items[target.path]?.[field] ?? "";
   }
@@ -424,7 +435,7 @@ export default class ScrivdianPlugin extends Plugin {
       if (this.app.vault.getAbstractFileByPath(file.path) !== file) continue; // deleted in the meantime
       this.inFlight.set(file, (this.inFlight.get(file) ?? 0) + 1);
       try {
-        await this.app.fileManager.processFrontMatter(file, (fm) => {
+        await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
           for (const field of ALL_FIELDS) {
             const value = fields[field];
             if (value === undefined) continue;
@@ -437,7 +448,9 @@ export default class ScrivdianPlugin extends Plugin {
             else fm[key] = value;
           }
         });
-        this.failedNotified.delete(file);
+        // After an earlier failure the "not saved" mark has to go, also when the note itself
+        // did not change and Obsidian therefore reports nothing.
+        if (this.failedNotified.delete(file)) this.notifyChanged(file);
       } catch (err) {
         console.error("Scrivdian: saving to frontmatter failed", err);
         // The text stays in the panel (marked as not saved) and is written again as soon as
@@ -530,14 +543,17 @@ export default class ScrivdianPlugin extends Plugin {
   // ------------------------------------------------------------- events
 
   private watchFolderClicks(doc: Document) {
+    if (this.watchedDocs.has(doc)) return;
+    this.watchedDocs.add(doc);
     this.registerDomEvent(
       doc,
       "click",
       (evt: MouseEvent) => {
-        if (!(evt.target instanceof Element)) return;
+        const el = eventElement(evt);
+        if (!el) return;
         // The arrow only collapses and expands; that does not count as choosing the folder.
-        if (evt.target.closest(".collapse-icon, .nav-folder-collapse-indicator")) return;
-        const path = evt.target.closest(".nav-folder-title")?.getAttribute("data-path");
+        if (el.closest(".collapse-icon, .nav-folder-collapse-indicator")) return;
+        const path = el.closest(".nav-folder-title")?.getAttribute("data-path");
         if (path == null) return;
         const folder = path === "/" || path === "" ? this.app.vault.getRoot() : this.app.vault.getAbstractFileByPath(path);
         if (!(folder instanceof TFolder)) return;
@@ -583,7 +599,7 @@ export default class ScrivdianPlugin extends Plugin {
     if (changed) this.saveDataSoon();
 
     if (file instanceof TFile && this.settings.features.snapshots) void this.snapshots.onRename(file, oldPath);
-    this.eachInspector((v) => v.render());
+    this.eachInspector((v) => v.onRenamed(file, oldPath));
     this.eachCorkboard((v) => v.onRename(file, oldPath));
   }
 
@@ -696,14 +712,14 @@ export default class ScrivdianPlugin extends Plugin {
    * go to the binder target for as long as one is set.
    */
   private patchGetLeaf() {
-    const plugin = this;
+    const liveTarget = () => this.liveBinderTarget();
     type GetLeaf = (...args: unknown[]) => WorkspaceLeaf;
     // monkey-around also removes the patch cleanly when another plugin has patched on top of it.
     const uninstall = around(this.app.workspace as unknown as { getLeaf: GetLeaf }, {
       getLeaf(next: GetLeaf): GetLeaf {
         return function (this: unknown, ...args: unknown[]) {
           if (args[0] === undefined || args[0] === false) {
-            const target = plugin.liveBinderTarget();
+            const target = liveTarget();
             if (target) return target;
           }
           return next.apply(this, args);

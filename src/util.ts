@@ -98,3 +98,19 @@ export function timestamp(d = new Date()): string {
 export function formatNumber(n: number): string {
   return n.toLocaleString();
 }
+
+/**
+ * The element an event happened on. Checked by shape rather than with `instanceof Element`,
+ * which fails for elements of a pop-out window on older versions of Obsidian.
+ */
+export function eventElement(evt: Event): Element | null {
+  const target = evt.target as Partial<Element> | null;
+  return target && typeof target.closest === "function" ? (target as Element) : null;
+}
+
+/** A frontmatter value as text; lists and objects have no text of their own. */
+export function scalarText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}

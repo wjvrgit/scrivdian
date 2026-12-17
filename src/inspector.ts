@@ -73,6 +73,21 @@ export class InspectorView extends ItemView {
     return this.pinned ?? this.plugin.target;
   }
 
+  /** Lets the panel follow the open note or the chosen folder again. */
+  unpin() {
+    if (this.pinned || this.pinnedPath) this.setPinned(null);
+  }
+
+  onRenamed(file: TAbstractFile, oldPath: string) {
+    // A layout saved before the vault was loaded may still hold the pin as a path.
+    if (this.pinnedPath === oldPath) this.pinnedPath = file.path;
+    else if (this.pinnedPath?.startsWith(oldPath + "/")) this.pinnedPath = file.path + this.pinnedPath.slice(oldPath.length);
+    const p = this.pinned;
+    // The saved layout holds the pin by path, so it has to be written again.
+    if (this.pinnedPath || (p && (p === file || p.path.startsWith(file.path + "/")))) this.app.workspace.requestSaveLayout();
+    this.render();
+  }
+
   onDeleted(file: TAbstractFile) {
     const p = this.pinned;
     if (p && (p === file || p.path.startsWith(file.path + "/"))) this.setPinned(null);

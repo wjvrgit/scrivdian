@@ -10,6 +10,12 @@ export interface LongformProject {
   scenes: FlatScene[];
 }
 
+/** The `longform` entry of a note's frontmatter, if it has one. */
+function longformOf(frontmatter: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  const lf: unknown = frontmatter?.longform;
+  return lf && typeof lf === "object" && !Array.isArray(lf) ? (lf as Record<string, unknown>) : null;
+}
+
 /** Finds the Longform project whose scene folder is `folder`. */
 export function findLongformProject(
   app: App,
@@ -17,10 +23,10 @@ export function findLongformProject(
   overrides: Map<TFile, FlatScene[]>,
 ): LongformProject | null {
   for (const file of app.vault.getMarkdownFiles()) {
-    const lf = app.metadataCache.getFileCache(file)?.frontmatter?.longform;
+    const lf = longformOf(app.metadataCache.getFileCache(file)?.frontmatter);
     if (!lf || lf.format !== "scenes" || !Array.isArray(lf.scenes)) continue;
     const base = !file.parent || file.parent.isRoot() ? "" : file.parent.path;
-    const sceneFolder = joinPath(base, String(lf.sceneFolder ?? "/")) || "/";
+    const sceneFolder = joinPath(base, typeof lf.sceneFolder === "string" ? lf.sceneFolder : "/") || "/";
     if (sceneFolder !== folder.path) continue;
     return { index: file, scenes: overrides.get(file) ?? flattenScenes(lf.scenes) };
   }
@@ -28,8 +34,8 @@ export function findLongformProject(
 }
 
 export async function writeScenes(app: App, index: TFile, scenes: FlatScene[]) {
-  await app.fileManager.processFrontMatter(index, (fm) => {
-    if (!fm.longform || typeof fm.longform !== "object") return;
-    fm.longform.scenes = nestScenes(scenes);
+  await app.fileManager.processFrontMatter(index, (fm: Record<string, unknown>) => {
+    const lf = longformOf(fm);
+    if (lf) lf.scenes = nestScenes(scenes);
   });
 }

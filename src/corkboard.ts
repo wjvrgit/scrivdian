@@ -15,7 +15,7 @@ import {
 import { LongformProject, findLongformProject, reorderScenes } from "./longform";
 import type ScrivdianPlugin from "./main";
 import { VIEW_CORKBOARD } from "./types";
-import { cleanFileName, dirname, naturalCompare } from "./util";
+import { cleanFileName, dirname, eventElement, naturalCompare } from "./util";
 
 interface Card {
   item: TAbstractFile;
@@ -38,6 +38,7 @@ export class CorkboardView extends ItemView {
   /** Filter on status and label: null shows everything, "" shows cards without one. */
   private filter: { status: string | null; label: string | null } = { status: null, label: null };
   private filtersEl!: HTMLElement;
+  private addButton!: HTMLElement;
   private statusFilter!: HTMLSelectElement;
   private labelFilter!: HTMLSelectElement;
   private focusAfterRender: string | null = null;
@@ -112,9 +113,9 @@ export class CorkboardView extends ItemView {
       this.renderNow();
     });
 
-    const add = header.createDiv({ cls: "clickable-icon scrivcork-add", attr: { "aria-label": "New card" } });
-    setIcon(add, "plus");
-    add.addEventListener("click", () => this.promptNewCard());
+    this.addButton = header.createDiv({ cls: "clickable-icon scrivcork-add", attr: { "aria-label": "New card" } });
+    setIcon(this.addButton, "plus");
+    this.addButton.addEventListener("click", () => this.promptNewCard());
 
     this.boardEl = root.createDiv({ cls: "scrivcork-board" });
     this.boardEl.addEventListener("dragover", (evt) => this.onDragOver(evt));
@@ -201,9 +202,12 @@ export class CorkboardView extends ItemView {
       this.headerTitle.setText("Corkboard");
       this.headerInfo.setText("");
       this.upButton.toggleClass("is-hidden", true);
+      this.filtersEl.toggleClass("is-hidden", true);
+      this.addButton.toggleClass("is-hidden", true);
       this.boardEl.createDiv({ cls: "scrivcork-empty", text: "This folder no longer exists." });
       return;
     }
+    this.addButton.toggleClass("is-hidden", false);
 
     const all = this.collect(folder);
     this.drawFilters();
@@ -327,6 +331,11 @@ export class CorkboardView extends ItemView {
       text: item instanceof TFile ? item.basename : item.name,
     });
     head.createSpan({ cls: "scrivcork-card-number", text: String(number) });
+    // Long-pressing a card is unreliable on phones and tablets, so the menu also has its own button.
+    const more = head.createDiv({ cls: "clickable-icon scrivcork-card-menu", attr: { "aria-label": "Card menu" } });
+    setIcon(more, "more-vertical");
+    more.addEventListener("click", (evt) => this.openMenu(evt, item));
+    more.addEventListener("dblclick", (evt) => evt.stopPropagation());
 
     const synopsis = el.createEl("textarea", {
       cls: "scrivcork-card-synopsis",
@@ -403,7 +412,11 @@ export class CorkboardView extends ItemView {
   }
 
   private showMenu(evt: MouseEvent, item: TAbstractFile) {
-    if (evt.target instanceof HTMLTextAreaElement) return; // the normal text menu inside the synopsis
+    if (eventElement(evt)?.tagName === "TEXTAREA") return; // the normal text menu inside the synopsis
+    this.openMenu(evt, item);
+  }
+
+  private openMenu(evt: MouseEvent, item: TAbstractFile) {
     evt.preventDefault();
     const { plugin } = this;
     const menu = new Menu();
@@ -467,7 +480,7 @@ export class CorkboardView extends ItemView {
   }
 
   private dropPosition(evt: DragEvent): { card: Card; before: boolean } | null {
-    const el = evt.target instanceof Element ? evt.target.closest(".scrivcork-card") : null;
+    const el = eventElement(evt)?.closest(".scrivcork-card") ?? null;
     if (!el) return null;
     for (const card of this.cards.values()) {
       if (card.el !== el) continue;

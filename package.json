@@ -1,19 +1,23 @@
 {
   "name": "scrivdian",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Scrivener-style Inspector for Obsidian: a synopsis and notes for every note and folder.",
   "main": "main.js",
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
-    "test": "esbuild tests/logic.test.ts --bundle --platform=node --format=cjs --outfile=.test-build/logic.test.cjs --log-level=warning && node --test .test-build/logic.test.cjs"
+    "test": "esbuild tests/logic.test.ts --bundle --platform=node --format=cjs --outfile=.test-build/logic.test.cjs --log-level=warning && node --test .test-build/logic.test.cjs",
+    "lint": "eslint ."
   },
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^20.0.0",
     "esbuild": "^0.25.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "monkey-around": "^3.0.0",
     "obsidian": "latest",
-    "typescript": "^5.4.0"
+    "typescript": "^5.4.0",
+    "typescript-eslint": "^8.76.0"
   }
 }

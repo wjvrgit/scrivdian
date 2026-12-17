@@ -132,7 +132,7 @@ export class InspectorSettingTab extends PluginSettingTab {
         .setDesc("One status per line.")
         .addTextArea((area) => {
           area.inputEl.rows = 6;
-          area.setValue(s.statuses.join("\n")).onChange(async (value) => {
+          area.setValue(s.statuses.join("\n")).onChange((value) => {
             s.statuses = unique(value.split("\n").map((l) => l.trim()).filter(Boolean));
             plugin.saveSettingsSoon();
           });
@@ -200,7 +200,7 @@ export class InspectorSettingTab extends PluginSettingTab {
           text
             .setPlaceholder(DEFAULT_SETTINGS.snapshotFolder)
             .setValue(s.snapshotFolder)
-            .onChange(async (value) => {
+            .onChange((value) => {
               s.snapshotFolder = value.trim().replace(/^\/+|\/+$/g, "") || DEFAULT_SETTINGS.snapshotFolder;
               plugin.saveSettingsSoon();
             }),
@@ -265,7 +265,7 @@ export class InspectorSettingTab extends PluginSettingTab {
         text
           .setPlaceholder(DEFAULT_SETTINGS[prop])
           .setValue(s[prop])
-          .onChange(async (value) => {
+          .onChange((value) => {
             s[prop] = value.trim() || DEFAULT_SETTINGS[prop];
             this.plugin.saveSettingsSoon();
           }),

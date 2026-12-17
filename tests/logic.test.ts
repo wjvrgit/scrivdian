@@ -9,6 +9,7 @@ import {
   joinFrontmatter,
   joinPath,
   toHex6,
+  scalarText,
   splitFrontmatter,
   toggleAnnotationText,
 } from "../src/util";
@@ -102,4 +103,13 @@ test("colours, file names and paths", () => {
   assert.equal(joinPath("", "/"), "");
   assert.equal(dirname("Roman/A.md"), "Roman");
   assert.equal(dirname("A.md"), "/");
+});
+
+test("frontmatter values: text, numbers and booleans become text, the rest is empty", () => {
+  assert.equal(scalarText("A storm"), "A storm");
+  assert.equal(scalarText(1500), "1500");
+  assert.equal(scalarText(false), "false");
+  assert.equal(scalarText(null), "");
+  assert.equal(scalarText(undefined), "");
+  assert.equal(scalarText({ nested: true }), "");
 });
